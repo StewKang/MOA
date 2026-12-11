@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/tools/presentation/kakao_map_test_screen.dart';
 import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/travel_plan/presentation/screens/all_travel_plans_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_create_screen.dart';
@@ -94,6 +95,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'allTravelPlans',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const AllTravelPlansScreen(),
+      ),
+
+      // 쉘 외부(전체 화면)에서 열리는 카카오맵 & 대중교통 테스트 화면
+      GoRoute(
+        path: '/tools/kakao-map-test',
+        name: 'kakaoMapTest',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const KakaoMapTestScreen(),
       ),
     ],
   );
