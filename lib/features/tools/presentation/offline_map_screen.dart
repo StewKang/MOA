@@ -90,7 +90,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                 memo: memoController.text.trim(),
               );
 
-              // Provider를 통해 로컬 및 원격 DB에 업데이트 반영
               ref.read(travelPlanProvider.notifier).addOrUpdateItem(updatedItem);
 
               setState(() {
@@ -118,13 +117,11 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
     final colorScheme = theme.colorScheme;
     final planState = ref.watch(travelPlanProvider);
 
-    // 현재 활성 계획의 세부 일정 중 위경도가 있는 유효 장소들
     final allItems = planState.items;
     final validMarkers = allItems
         .where((item) => item.latitude != null && item.longitude != null)
         .toList();
 
-    // 지도 초기 중심점 결정
     final LatLng initialCenter = validMarkers.isNotEmpty
         ? LatLng(validMarkers.first.latitude!, validMarkers.first.longitude!)
         : _defaultCenter;
@@ -264,10 +261,10 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                                 vertical: 8,
                               ),
                               leading: CircleAvatar(
-                                backgroundColor: colorScheme.primary,
+                                backgroundColor: _getMarkerColor(item.category),
                                 child: Icon(
                                   _getCategoryIcon(item.category),
-                                  color: colorScheme.onPrimary,
+                                  color: Colors.white,
                                   size: 20,
                                 ),
                               ),
@@ -332,10 +329,12 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
               MarkerLayer(
                 markers: validMarkers.map((item) {
                   final isSelected = _selectedItem?.id == item.id;
+                  final markerColor = _getMarkerColor(item.category);
+
                   return Marker(
                     point: LatLng(item.latitude!, item.longitude!),
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
                     child: GestureDetector(
                       onTap: () {
                         setState(() {
@@ -349,23 +348,21 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         decoration: BoxDecoration(
-                          color: isSelected
-                              ? colorScheme.error
-                              : colorScheme.primary,
+                          color: isSelected ? Colors.amber : markerColor,
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: Colors.white, width: 3),
                           boxShadow: const [
                             BoxShadow(
-                              color: Colors.black26,
-                              blurRadius: 6,
-                              offset: Offset(0, 3),
+                              color: Colors.black45,
+                              blurRadius: 8,
+                              offset: Offset(0, 4),
                             ),
                           ],
                         ),
                         child: Icon(
                           _getCategoryIcon(item.category),
-                          color: colorScheme.onPrimary,
-                          size: 20,
+                          color: Colors.white,
+                          size: 24,
                         ),
                       ),
                     ),
@@ -374,25 +371,37 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
               ),
             ],
           ),
+
+          // 2. 우측 하단 줌인 / 줌아웃 컨트롤 버튼
           Positioned(
             right: 16,
             bottom: _selectedItem != null ? 220 : 24,
-            child: Column(
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'zoom_in',
-                  onPressed: _zoomIn,
-                  child: const Icon(Icons.add_rounded),
-                ),
-                const SizedBox(height: 8),
-                FloatingActionButton.small(
-                  heroTag: 'zoom_out',
-                  onPressed: _zoomOut,
-                  child: const Icon(Icons.remove_rounded),
-                ),
-              ],
+            child: Card(
+              elevation: 4,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.add_rounded),
+                    color: colorScheme.primary,
+                    tooltip: '확대',
+                    onPressed: _zoomIn,
+                  ),
+                  Divider(height: 1, color: colorScheme.outlineVariant),
+                  IconButton(
+                    icon: const Icon(Icons.remove_rounded),
+                    color: colorScheme.primary,
+                    tooltip: '축소',
+                    onPressed: _zoomOut,
+                  ),
+                ],
+              ),
             ),
           ),
+
+          // 3. 하단 마커 터치 시 나타나는 상세 토글 카드 (오버레이)
           if (_selectedItem != null)
             Positioned(
               bottom: 24,
@@ -412,20 +421,19 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          // 헷갈리는 카테고리 칩 버튼 제거 -> 깔끔한 텍스트 뱃지 (비클릭성 라벨)로 대체
                           Row(
                             children: [
                               Icon(
                                 _getCategoryIcon(_selectedItem!.category),
-                                size: 18,
-                                color: colorScheme.primary,
+                                size: 20,
+                                color: _getMarkerColor(_selectedItem!.category),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 8),
                               Text(
                                 _selectedItem!.categoryLabel,
-                                style: theme.textTheme.labelLarge?.copyWith(
+                                style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.bold,
-                                  color: colorScheme.primary,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
                             ],
@@ -433,7 +441,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // 수정 버튼 추가
                               IconButton(
                                 icon: const Icon(Icons.edit_outlined, size: 20),
                                 tooltip: '장소 및 메모 수정',
@@ -459,7 +466,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                         Text(
                           '장소: ${_selectedItem!.displayLocation}',
                           style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                            color: colorScheme.onSurface,
                           ),
                         ),
                       ],
@@ -482,7 +489,20 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
     );
   }
 
-    IconData _getCategoryIcon(String category) {
+  /// 지도 타일(공원 녹색, 건물 회색, 도로 주황) 위에서 눈에 확 띄는 고채도 컬러 추천
+  Color _getMarkerColor(String category) {
+    switch (category) {
+      case 'transport':
+        return const Color(0xFF2563EB); // 일렉트릭 블루 (Royal Blue)
+      case 'meal':
+        return const Color(0xFFEA580C); // 선셋 오렌지 (Vivid Orange)
+      case 'activity':
+      default:
+        return const Color(0xFFE11D48); // 크림슨 레드 (강렬한 레드 - 지도 위 시인성 1위)
+    }
+  }
+
+  IconData _getCategoryIcon(String category) {
     switch (category) {
       case 'transport':
         return Icons.directions_car_rounded;
