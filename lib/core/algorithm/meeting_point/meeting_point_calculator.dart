@@ -36,7 +36,7 @@ class DefaultMeetingPointCalculator implements MeetingPointCalculator {
     this.averageWeight = 0.5,
     this.maximumWeight = 0.5,
     this.candidateRadiusMeters = 10000,
-    this.maxCandidateCount = 30,
+    this.maxCandidateCount = 12,
     this.recommendationCount = 3,
   })  : _searchService = searchService ?? KakaoSearchService(),
         _routeService = routeService ?? KakaoTransitRouteService(
@@ -83,28 +83,28 @@ class DefaultMeetingPointCalculator implements MeetingPointCalculator {
 
     for (final candidate in candidates) {
       try {
-        final participantResults = <ParticipantTravelTime>[];
+        // 한 후보지에 대한 참여자별 경로 요청은 병렬 처리한다.
+        // 후보지는 순차 평가해 API 요청이 한꺼번에 과도하게 발생하지 않게 한다.
+        final participantResults = await Future.wait(
+          departures.map((departure) async {
+            final origin = PlaceCandidate(
+              id: departure.userId,
+              placeName: departure.locationName.isEmpty
+                  ? departure.userName
+                  : departure.locationName,
+              latitude: departure.latitude,
+              longitude: departure.longitude,
+            );
 
-        for (final departure in departures) {
-          final origin = PlaceCandidate(
-            id: departure.userId,
-            placeName: departure.locationName.isEmpty
-                ? departure.userName
-                : departure.locationName,
-            latitude: departure.latitude,
-            longitude: departure.longitude,
-          );
+            final route = await _routeService.calculateRouteForMode(
+              origin: origin,
+              destination: candidate,
+              transportMode: departure.transportMode,
+            );
 
-          final route = await _routeService.calculateRouteForMode(
-            origin: origin,
-            destination: candidate,
-            transportMode: departure.transportMode,
-          );
-
-          participantResults.add(
-            _convertParticipantResult(departure, route),
-          );
-        }
+            return _convertParticipantResult(departure, route);
+          }),
+        );
 
         if (participantResults.length != departures.length) {
           continue;
