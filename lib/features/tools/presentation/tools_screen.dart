@@ -190,6 +190,8 @@ class ToolsScreen extends StatelessWidget {
                       final tag = tool['tag'];
                       if (tag == 'offline_map') {
                         context.push('/tools/offline-map');
+                      } else if (tag == 'meeting_point') {
+                        context.push('/tools/meeting-point');
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text('${tool['title']} 기능 준비 중입니다.')),
