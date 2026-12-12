@@ -396,6 +396,87 @@ class _MeetingPointScreenState extends ConsumerState<MeetingPointScreen> {
                     .read(meetingPointProvider.notifier)
                     .selectPoint(state.recommendations[index]),
               ),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final id = await ref
+                              .read(meetingPointProvider.notifier)
+                              .saveCurrent();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('집결지 추천 결과를 저장했어요. ($id)')),
+                          );
+                        } catch (error) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('저장 실패: $error')),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('추천 결과 저장'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: '저장된 결과 불러오기',
+                    onPressed: () async {
+                      try {
+                        final rows = await ref
+                            .read(meetingPointProvider.notifier)
+                            .loadSaved();
+                        if (!context.mounted) return;
+                        if (rows.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('저장된 집결지 결과가 없습니다.')),
+                          );
+                          return;
+                        }
+                        showModalBottomSheet<void>(
+                          context: context,
+                          builder: (sheetContext) => SafeArea(
+                            child: ListView(
+                              shrinkWrap: true,
+                              children: [
+                                const ListTile(title: Text('저장된 집결지 결과')),
+                                ...rows.map((row) => ListTile(
+                                  leading: const Icon(Icons.history),
+                                  title: Text('집결지 추천 ${row['created_at']}'),
+                                  subtitle: Text('참여자/추천 결과 저장본'),
+                                  onTap: () async {
+                                    Navigator.pop(sheetContext);
+                                    try {
+                                      await ref.read(meetingPointProvider.notifier)
+                                          .restoreSaved(row['result_id'] as String);
+                                    } catch (error) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text('불러오기 실패: $error')),
+                                      );
+                                    }
+                                  },
+                                )),
+                              ],
+                            ),
+                          ),
+                        );
+                      } catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('저장 목록 조회 실패: $error')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.history),
+                  ),
+                ],
+              ),
+            ),
             if (selected != null) ...[
               const SizedBox(height: 12),
               Text(
