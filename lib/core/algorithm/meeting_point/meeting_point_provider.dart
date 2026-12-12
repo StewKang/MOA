@@ -1,3 +1,4 @@
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -42,7 +43,8 @@ class MeetingPointState {
           clearSelectedPoint ? null : selectedPoint ?? this.selectedPoint,
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
-      savedResultId: clearSavedResultId ? null : savedResultId ?? this.savedResultId,
+      savedResultId:
+          clearSavedResultId ? null : savedResultId ?? this.savedResultId,
     );
   }
 }
@@ -51,13 +53,15 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
   final MeetingPointCalculator _calculator;
   final MeetingPointRepository _repository;
 
-  MeetingPointNotifier(this._calculator, this._repository) : super(const MeetingPointState());
+  MeetingPointNotifier(this._calculator, this._repository)
+      : super(const MeetingPointState());
 
   void addDeparture(DeparturePoint departure) {
     if (state.departures.any((item) => item.userId == departure.userId)) {
       state = state.copyWith(errorMessage: '이미 등록된 참여자입니다.');
       return;
     }
+
     state = state.copyWith(
       departures: [...state.departures, departure],
       recommendations: const [],
@@ -79,7 +83,10 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
   }
 
   void selectPoint(RecommendedMeetingPoint point) {
-    state = state.copyWith(selectedPoint: point, clearError: true);
+    state = state.copyWith(
+      selectedPoint: point,
+      clearError: true,
+    );
   }
 
   Future<void> calculate() async {
@@ -100,9 +107,11 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
       final result = await _calculator.calculateOptimalMeetingPoints(
         List<DeparturePoint>.unmodifiable(state.departures),
       );
+
       if (result.isEmpty) {
         throw Exception('추천 가능한 집결지를 찾지 못했습니다.');
       }
+
       state = state.copyWith(
         recommendations: result,
         selectedPoint: result.first,
@@ -120,15 +129,18 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
     if (state.recommendations.isEmpty || state.departures.isEmpty) {
       throw StateError('먼저 집결지 추천을 계산해 주세요.');
     }
+
     final selectedIndex = state.recommendations.indexWhere(
       (point) => identical(point, state.selectedPoint),
     );
+
     final id = await _repository.save(
       departures: state.departures,
       recommendations: state.recommendations,
       selectedIndex: selectedIndex < 0 ? 0 : selectedIndex,
       travelId: travelId,
     );
+
     state = state.copyWith(savedResultId: id);
     return id;
   }
@@ -139,14 +151,23 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
 
   Future<void> restoreSaved(String id) async {
     final saved = await _repository.getById(id);
-    if (saved == null) throw StateError('저장된 집결지 결과를 찾을 수 없습니다.');
+
+    if (saved == null) {
+      throw StateError('저장된 집결지 결과를 찾을 수 없습니다.');
+    }
+
     final index = saved.recommendations.isEmpty
         ? 0
-        : saved.selectedIndex.clamp(0, saved.recommendations.length - 1);
+        : saved.selectedIndex
+            .clamp(0, saved.recommendations.length - 1)
+            .toInt();
+
     state = MeetingPointState(
       departures: saved.departures,
       recommendations: saved.recommendations,
-      selectedPoint: saved.recommendations.isEmpty ? null : saved.recommendations[index],
+      selectedPoint: saved.recommendations.isEmpty
+          ? null
+          : saved.recommendations[index],
       isLoading: false,
     );
   }
@@ -156,9 +177,11 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
   }
 }
 
-final meetingPointCalculatorProvider = Provider<MeetingPointCalculator>((ref) {
+final meetingPointCalculatorProvider =
+    Provider<MeetingPointCalculator>((ref) {
   final searchService = ref.watch(kakaoSearchServiceProvider);
   final routeService = ref.watch(transitRouteServiceProvider);
+
   return DefaultMeetingPointCalculator(
     searchService: searchService,
     routeService: routeService,
@@ -172,4 +195,3 @@ final meetingPointProvider =
     MeetingPointRepository(),
   );
 });
-
