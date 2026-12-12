@@ -5,8 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../travel_plan/presentation/providers/travel_plan_provider.dart';
 import '../../travel_plan/data/models/schedule_item_model.dart';
+import '../../travel_plan/data/models/travel_plan_model.dart';
 
-/// 오프라인 지도 및 장소 리스트 화면 (Flutter Map + 슬라이딩 사이드 리스트 + 줌 컨트롤)
+/// 오프라인 지도 및 장소 리스트 화면 (Flutter Map + 슬라이딩 사이드 리스트 + 여행 선택기)
 class OfflineMapScreen extends ConsumerStatefulWidget {
   const OfflineMapScreen({super.key});
 
@@ -20,6 +21,18 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
 
   // 기본 중심 좌표 (서울 시청)
   static final LatLng _defaultCenter = LatLng(37.5666, 126.9784);
+
+  @override
+  void initState() {
+    super.initState();
+    // 화면 진입 시 만약 활성 계획이 없고 전체 계획이 있다면 첫 번째 계획 자동 로드
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final state = ref.read(travelPlanProvider);
+      if (state.currentPlan == null && state.allPlans.isNotEmpty) {
+        ref.read(travelPlanProvider.notifier).loadPlan(state.allPlans.first.travelId);
+      }
+    });
+  }
 
   void _zoomIn() {
     final currentZoom = _mapController.camera.zoom;
@@ -37,7 +50,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
     final colorScheme = theme.colorScheme;
     final planState = ref.watch(travelPlanProvider);
 
-    // 위경도가 있는 유효 장소 마커들 수집
+    // 현재 활성 계획의 세부 일정 중 위경도가 있는 유효 장소들
     final allItems = planState.items;
     final validMarkers = allItems
         .where((item) => item.latitude != null && item.longitude != null)
@@ -63,14 +76,14 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      // 우측 슬라이드 드로어 (지도를 가리지 않으며 필요할 때 열고 닫음)
+      // 우측 슬라이드 드로어
       endDrawer: Drawer(
         width: 320,
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. 드로어 상단: 일정 요약 정보
+              // 1. 드로어 상단: 여행 선택 드롭다운 및 요약 정보
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -97,26 +110,48 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    Text(
-                      planState.currentPlan?.title ?? '선택된 여행 일정 없음',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+
+                    // 여행 선택 드롭다운
+                    if (planState.allPlans.isNotEmpty)
+                      DropdownButtonHideUnderline(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: colorScheme.outlineVariant),
+                          ),
+                          child: DropdownButton<String>(
+                            value: planState.currentPlan?.travelId,
+                            isExpanded: true,
+                            hint: const Text('여행을 선택하세요'),
+                            items: planState.allPlans.map((plan) {
+                              return DropdownMenuItem<String>(
+                                value: plan.travelId,
+                                child: Text(
+                                  plan.title,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }).toList(),
+                            onChanged: (String? travelId) {
+                              if (travelId != null) {
+                                ref.read(travelPlanProvider.notifier).loadPlan(travelId);
+                                setState(() {
+                                  _selectedItem = null;
+                                });
+                              }
+                            },
+                          ),
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      planState.currentPlan != null
-                          ? '${planState.currentPlan!.startDate.toString().substring(0, 10)} ~ ${planState.currentPlan!.endDate.toString().substring(0, 10)}'
-                          : '일정 기간 정보 없음',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     Chip(
-                      label: Text('등록된 마커 장소: ${validMarkers.length}개'),
+                      label: Text('현재 계획 마커 장소: ${validMarkers.length}개'),
                       backgroundColor: colorScheme.primaryContainer,
                       labelStyle: TextStyle(
                         color: colorScheme.onPrimaryContainer,
@@ -134,7 +169,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(24.0),
                           child: Text(
-                            '지도에 표시할 위경도 좌표가 입력된 일정이 없습니다.\n타임테이블에서 장소를 추가해 보세요!',
+                            '선택된 여행에 위경도 좌표가 입력된 일정이 없습니다.\n\n(참고: 테스트를 위해 Firebase 콘솔에서 schedules에 latitude, longitude 필드를 추가해 보세요!)',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: colorScheme.onSurfaceVariant,
@@ -195,7 +230,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                                 ),
                               ),
                               onTap: () {
-                                // 리스트 항목 탭 시 해당 위치로 지도 이동 및 드로어 닫기
                                 setState(() {
                                   _selectedItem = item;
                                 });
@@ -203,7 +237,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                                   LatLng(item.latitude!, item.longitude!),
                                   16.0,
                                 );
-                                Navigator.pop(context); // 드로어 닫기
+                                Navigator.pop(context);
                               },
                             ),
                           );
@@ -284,7 +318,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
           // 2. 우측 하단 줌인 / 줌아웃 컨트롤 버튼
           Positioned(
             right: 16,
-            bottom: _selectedItem != null ? 180 : 24, // 토글 카드 유무에 따른 위치 조정
+            bottom: _selectedItem != null ? 180 : 24,
             child: Column(
               children: [
                 FloatingActionButton.small(
