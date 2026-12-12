@@ -52,7 +52,7 @@ class _TravelPlanEditScreenState extends ConsumerState<TravelPlanEditScreen> {
       builder: (context) {
         return ScheduleDetailDialog(
           item: defaultItem,
-          onSave: (newItem) {
+          onSave: (ScheduleItemModel newItem) {
             final success = ref
                 .read(travelPlanProvider.notifier)
                 .addOrUpdateItem(newItem);

@@ -5,7 +5,15 @@ import '../../../../core/map/models/place_candidate.dart';
 import '../../../../core/map/services/transit_route_service.dart';
 import '../../data/models/schedule_item_model.dart';
 
-/// 일정 상세 정보 입력 및 수정 다이얼로그 (이동 카드 전용 출발/목적지 & 출발/도착시간 폼 지원)
+/// 이동 수단 문자열 정규화 헬퍼 함수
+String normalizeTransportMode(String? mode) {
+  if (mode == null || mode.trim().isEmpty) return '지하철';
+  const validModes = ['지하철', '버스', '자동차', '도보', '기타'];
+  if (validModes.contains(mode)) return mode;
+  return '지하철';
+}
+
+/// 일정 상세 정보 입력 및 수정 다이얼로그 (이동 카드 전용 출발/목적지 & 지도 위치 위경도 반영)
 class ScheduleDetailDialog extends StatefulWidget {
   final ScheduleItemModel item;
   final ValueChanged<ScheduleItemModel> onSave;
@@ -37,6 +45,10 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
   late int _startSlotIndex;
   late int _endSlotIndex; // 도착 시간 슬롯 (startSlotIndex + durationSlots)
 
+  // 선택된 장소의 위도/경도 저장 변수
+  double? _selectedLatitude;
+  double? _selectedLongitude;
+
   // 1분 단위 소요시간/거리 계산 및 사용자 선택 상태
   int? _calculatedDurationMins;
   int? _calculatedDistanceMeters;
@@ -66,6 +78,10 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
     _selectedCategory = widget.item.category;
     _startSlotIndex = widget.item.startSlotIndex;
     _endSlotIndex = (_startSlotIndex + widget.item.durationSlots).clamp(1, 48);
+
+    // 기존 저장된 위경도 초기화
+    _selectedLatitude = widget.item.latitude;
+    _selectedLongitude = widget.item.longitude;
 
     _appliedEstimatedMins = widget.item.estimatedDurationMinutes;
     _appliedEstimatedMeters = widget.item.estimatedDistanceMeters;
@@ -134,15 +150,21 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
     }
   }
 
-  Future<void> _openMapPlacePickerFor(TextEditingController controller) async {
+  Future<void> _openMapPlacePickerFor(TextEditingController controller, {bool isMainLocation = false}) async {
     final pickedPlace = await context.push<PlaceCandidate>(
       '/travel-plan/map-picker',
     );
     if (pickedPlace != null && mounted) {
       setState(() {
         controller.text = pickedPlace.placeName;
+        if (isMainLocation) {
+          _selectedLatitude = pickedPlace.latitude;
+          _selectedLongitude = pickedPlace.longitude;
+        }
       });
-      _updateEstimatedRoute();
+      if (_selectedCategory == 'transport') {
+        _updateEstimatedRoute();
+      }
     }
   }
 
@@ -175,6 +197,8 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
         title: _titleController.text.trim(),
         category: _selectedCategory,
         location: computedLocation,
+        latitude: _selectedLatitude,
+        longitude: _selectedLongitude,
         memo: _memoController.text.trim(),
         origin: isTransport ? originText : '',
         destination: isTransport ? destText : '',
@@ -259,7 +283,6 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
 
                 // 3. '이동' 전용 출발지/목적지/이동수단 폼
                 if (isTransport) ...[
-                  // 출발지 (직접 입력 + 지도 검색)
                   Row(
                     children: [
                       Expanded(
@@ -282,8 +305,6 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                     ],
                   ),
                   const SizedBox(height: 12),
-
-                  // 목적지 (직접 입력 + 지도 검색)
                   Row(
                     children: [
                       Expanded(
@@ -307,7 +328,6 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 이동 수단 선택 (5종 정규화 선택지)
                   DropdownButtonFormField<String>(
                     value: _selectedTransportMode,
                     decoration: const InputDecoration(
@@ -332,7 +352,6 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                   ),
                   const SizedBox(height: 14),
 
-                  // 💡 예상 소요시간 추천 배지 카드 및 '이 시간 적용' 버튼
                   if (_calculatedDurationMins != null || _isCalculatingTime)
                     Container(
                       margin: const EdgeInsets.only(bottom: 14),
@@ -427,17 +446,16 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                       IconButton.outlined(
                         icon: const Icon(Icons.map_rounded),
                         tooltip: '장소 지도에서 검색',
-                        onPressed: () => _openMapPlacePickerFor(_locationController),
+                        onPressed: () => _openMapPlacePickerFor(_locationController, isMainLocation: true),
                       ),
                     ],
                   ),
                   const SizedBox(height: 14),
                 ],
 
-                // 4. 출발 시간 & 도착 시간 (또는 시작/종료 시간) 편집 폼
+                // 4. 출발 시간 & 도착 시간 편집 폼
                 Row(
                   children: [
-                    // 출발(시작) 시간
                     Expanded(
                       child: DropdownButtonFormField<int>(
                         value: _startSlotIndex,
@@ -469,8 +487,6 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                       ),
                     ),
                     const SizedBox(width: 10),
-
-                    // 도착(종료) 시간
                     Expanded(
                       child: DropdownButtonFormField<int>(
                         value: _endSlotIndex,
@@ -480,7 +496,7 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                           border: const OutlineInputBorder(),
                         ),
                         items: List.generate(48, (index) {
-                          final slotIdx = index + 1; // 1 to 48 (00:30 to 24:00)
+                          final slotIdx = index + 1;
                           final hour = slotIdx ~/ 2;
                           final minute = (slotIdx % 2) * 30;
                           final timeStr =
@@ -511,7 +527,7 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                     labelText: '메모 / 참고사항',
                     hintText: '예: 승차권 예매 완료, 바우처 지참',
                     prefixIcon: Icon(Icons.notes_rounded),
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],

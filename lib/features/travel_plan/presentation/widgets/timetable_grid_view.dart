@@ -101,7 +101,7 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
       builder: (context) {
         return ScheduleDetailDialog(
           item: item,
-          onSave: (updatedItem) {
+          onSave: (ScheduleItemModel updatedItem) {
             final success = ref
                 .read(travelPlanProvider.notifier)
                 .addOrUpdateItem(updatedItem);
