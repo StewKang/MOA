@@ -41,13 +41,14 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onConfigure: (db) async {
         // SQLite 외래키(Foreign Key) 제약조건 활성화
         await db.execute('PRAGMA foreign_keys = ON;');
       },
       onCreate: (db, version) async {
         await _createTables(db);
+        await _createMeetingPointTables(db);
         await _seedInitialData(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -56,6 +57,9 @@ class AppDatabase {
         }
         if (oldVersion < 3) {
           await _upgradeTablesToV3(db);
+        }
+        if (oldVersion < 4) {
+          await _createMeetingPointTables(db);
         }
       },
     );
@@ -250,6 +254,27 @@ class AppDatabase {
       await db.execute(
           'ALTER TABLE schedule_items ADD COLUMN estimated_distance_meters INTEGER;');
     } catch (_) {}
+  }
+
+
+  /// v4: 집결지 추천 결과와 참여자별 경로를 별도 보관한다.
+  /// travel_id는 도구 화면에서 독립적으로 저장할 수 있도록 nullable이다.
+  Future<void> _createMeetingPointTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS meeting_point_results (
+        result_id TEXT PRIMARY KEY,
+        travel_id TEXT,
+        created_at TEXT NOT NULL,
+        selected_index INTEGER NOT NULL DEFAULT 0,
+        departures_json TEXT NOT NULL,
+        recommendations_json TEXT NOT NULL,
+        FOREIGN KEY (travel_id) REFERENCES travel_plans (travel_id) ON DELETE CASCADE
+      );
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_meeting_point_travel_created
+      ON meeting_point_results(travel_id, created_at DESC);
+    ''');
   }
 
   /// 최초 실행 시 기본 시드(Seed) 과거 일정을 DB에 자동 삽입
