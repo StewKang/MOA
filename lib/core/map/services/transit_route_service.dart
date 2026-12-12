@@ -1,50 +1,90 @@
 import 'dart:math' as math;
+import '../../../features/travel_plan/data/models/schedule_item_model.dart';
 import '../models/place_candidate.dart';
 import '../models/transit_route_summary.dart';
+import 'kakao_search_service.dart';
 
-/// 대중교통 경로 계산 서비스 인터페이스
+/// 이동 수단별 경로 및 소요시간 계산 서비스 인터페이스
 abstract class TransitRouteService {
   Future<TransitRouteSummary> calculateTransitRoute(
     PlaceCandidate origin,
     PlaceCandidate destination,
   );
+
+  Future<TransitRouteSummary> calculateRouteForMode({
+    required PlaceCandidate origin,
+    required PlaceCandidate destination,
+    required String transportMode,
+  });
 }
 
-/// 카카오/공공데이터 연동 슬롯 및 Haversine 좌표/거리 기반 대중교통 폴백 계산 서비스
+/// 카카오/공공데이터 연동 및 이동수단 5종 좌표/거리 기반 소요시간 산출 서비스
 class KakaoTransitRouteService implements TransitRouteService {
+  final KakaoSearchService _searchService = KakaoSearchService();
+
   @override
   Future<TransitRouteSummary> calculateTransitRoute(
     PlaceCandidate origin,
     PlaceCandidate destination,
   ) async {
+    return calculateRouteForMode(
+      origin: origin,
+      destination: destination,
+      transportMode: '버스',
+    );
+  }
+
+  @override
+  Future<TransitRouteSummary> calculateRouteForMode({
+    required PlaceCandidate origin,
+    required PlaceCandidate destination,
+    required String transportMode,
+  }) async {
+    final mode = normalizeTransportMode(transportMode);
+
+    // 좌표 정보가 없는 텍스트 입력 장소인 경우 위치 조회 시도
+    PlaceCandidate resolvedOrigin = origin;
+    PlaceCandidate resolvedDestination = destination;
+
+    if (origin.latitude == 0.0 && origin.longitude == 0.0 && _searchService.hasRestApiKey) {
+      try {
+        final results = await _searchService.searchKeyword(origin.placeName);
+        if (results.isNotEmpty) resolvedOrigin = results.first;
+      } catch (_) {}
+    }
+
+    if (destination.latitude == 0.0 && destination.longitude == 0.0 && _searchService.hasRestApiKey) {
+      try {
+        final results = await _searchService.searchKeyword(destination.placeName);
+        if (results.isNotEmpty) resolvedDestination = results.first;
+      } catch (_) {}
+    }
+
     try {
-      // 1. 실제 대중교통 API 연동 슬롯 (미래 Kakao Mobility 또는 ODaSay API 연동)
-      final remoteRoute = await _fetchRemoteTransitApi(origin, destination);
+      // 원격 외부 API 연동 슬롯 (미래 Mobility API)
+      final remoteRoute = await _fetchRemoteTransitApi(resolvedOrigin, resolvedDestination, mode);
       if (remoteRoute != null) {
         return remoteRoute;
       }
-    } catch (_) {
-      // API 실패 시 아래 좌표 기반 폴백 계산으로 자동 보정
-    }
+    } catch (_) {}
 
-    // 2. 좌표/거리 기반 대중교통 예상 소요시간 폴백(Fallback) 계산 로직
-    return _calculateFallbackRoute(origin, destination);
+    // 이동수단 5종 특성이 반영된 현실적인 폴백(Fallback) 소요시간 계산
+    return _calculateModeSpecificRoute(resolvedOrigin, resolvedDestination, mode);
   }
 
-  /// 외부 대중교통 API 연동 슬롯
   Future<TransitRouteSummary?> _fetchRemoteTransitApi(
     PlaceCandidate origin,
     PlaceCandidate destination,
+    String mode,
   ) async {
-    // 현재 단계에서는 외부 대중교통 API 키 유무를 확인하는 슬롯
-    // 추후 Kakao Mobility API 또는 ODaSay API 응답 파싱 코드가 들어갈 위치입니다.
     return null;
   }
 
-  /// Haversine 공식 기반 직선거리 및 도심 대중교통 평균 이동속도(약 22km/h) 산출 폴백 로직
-  TransitRouteSummary _calculateFallbackRoute(
+  /// 이동수단 5종(`지하철`, `버스`, `자동차`, `도보`, `기타`)별 소요시간/거리 계산 로직
+  TransitRouteSummary _calculateModeSpecificRoute(
     PlaceCandidate origin,
     PlaceCandidate destination,
+    String mode,
   ) {
     final distanceMeters = _calculateHaversineDistance(
       origin.latitude,
@@ -53,23 +93,62 @@ class KakaoTransitRouteService implements TransitRouteService {
       destination.longitude,
     );
 
-    // 도심 대중교통 환승/굴곡률 보정치 (직선거리의 약 1.35배 적용)
-    final estimatedRouteMeters = (distanceMeters * 1.35).round();
+    // 기본값 안전장치 (동일 위치나 0m일 경우 최소 거리 설정)
+    final baseDistance = distanceMeters > 0 ? distanceMeters : 1000;
 
-    // 평균 소요시간 계산: 대중교통 평균속도 22km/h + 기본 대기/환승시간 6분
-    final distanceKm = estimatedRouteMeters / 1000.0;
-    final travelMinutes = ((distanceKm / 22.0) * 60).round();
-    final totalDurationMinutes = math.max(10, travelMinutes + 6);
-
-    // 요금 계산: 기본 요금 1,400원 + 10km 초과 시 5km당 100원 추가
+    double windingFactor = 1.3;
+    double avgSpeedKmH = 25.0;
+    int baseWaitingTimeMinutes = 5;
     int estimatedFare = 1400;
-    if (distanceKm > 10.0) {
-      final extraKm = distanceKm - 10.0;
-      estimatedFare += ((extraKm / 5.0).ceil() * 100);
+    int transferCount = 0;
+
+    switch (mode) {
+      case '도보':
+        windingFactor = 1.2;
+        avgSpeedKmH = 4.2; // 보행 속도 약 70m/분
+        baseWaitingTimeMinutes = 0;
+        estimatedFare = 0;
+        transferCount = 0;
+        break;
+
+      case '지하철':
+        windingFactor = 1.25;
+        avgSpeedKmH = 32.0;
+        baseWaitingTimeMinutes = 5;
+        estimatedFare = 1400;
+        transferCount = (baseDistance > 15000) ? 1 : 0;
+        break;
+
+      case '버스':
+        windingFactor = 1.35;
+        avgSpeedKmH = 20.0;
+        baseWaitingTimeMinutes = 6;
+        estimatedFare = 1400;
+        transferCount = (baseDistance > 10000) ? 1 : 0;
+        break;
+
+      case '자동차':
+        windingFactor = 1.3;
+        avgSpeedKmH = 30.0; // 도심 통행 속도
+        baseWaitingTimeMinutes = 3; // 신호/주차 대기
+        estimatedFare = 0;
+        transferCount = 0;
+        break;
+
+      case '기타':
+      default:
+        windingFactor = 1.3;
+        avgSpeedKmH = 25.0;
+        baseWaitingTimeMinutes = 5;
+        estimatedFare = 1400;
+        transferCount = 0;
+        break;
     }
 
-    // 환승 횟수 추정
-    final transferCount = distanceKm > 15.0 ? 2 : (distanceKm > 5.0 ? 1 : 0);
+    final estimatedRouteMeters = (baseDistance * windingFactor).round();
+    final distanceKm = estimatedRouteMeters / 1000.0;
+    final travelMinutes = ((distanceKm / avgSpeedKmH) * 60).round();
+    final totalDurationMinutes = math.max(mode == '도보' ? 1 : 5, travelMinutes + baseWaitingTimeMinutes);
 
     return TransitRouteSummary(
       origin: origin,
@@ -78,20 +157,22 @@ class KakaoTransitRouteService implements TransitRouteService {
       totalDurationMinutes: totalDurationMinutes,
       estimatedFare: estimatedFare,
       transferCount: transferCount,
-      primaryMode: '대중교통 (예상)',
+      primaryMode: '$mode (예상)',
       isFallback: true,
     );
   }
 
-  /// Haversine 공식: 두 위도/경도 좌표 간의 지구 표면 미터(m) 거리 계산
   int _calculateHaversineDistance(
     double lat1,
     double lon1,
     double lat2,
     double lon2,
   ) {
-    const double earthRadiusMeters = 6371000.0; // 지구 반지름 (m)
+    if (lat1 == 0.0 || lon1 == 0.0 || lat2 == 0.0 || lon2 == 0.0) {
+      return 3000; // 좌표 미제공 시 기본 3km 추정
+    }
 
+    const double earthRadiusMeters = 6371000.0;
     final double dLat = _toRadians(lat2 - lat1);
     final double dLon = _toRadians(lon2 - lon1);
 

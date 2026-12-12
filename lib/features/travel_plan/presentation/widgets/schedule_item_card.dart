@@ -100,14 +100,20 @@ class ScheduleItemCard extends StatelessWidget {
                       if (cardHeight >= 45) ...[
                         const SizedBox(height: 2),
                         Text(
-                          '${item.startTimeFormatted} - ${item.endTimeFormatted}',
+                          item.category == 'transport' &&
+                                  item.estimatedDurationMinutes != null &&
+                                  item.estimatedDurationMinutes! > 0
+                              ? '${item.startTimeFormatted} - ${item.endTimeFormatted} (${item.formattedEstimatedDuration})'
+                              : '${item.startTimeFormatted} - ${item.endTimeFormatted}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             fontSize: 10,
                             color: categoryColors.textColor.withValues(alpha: 0.8),
                           ),
                         ),
                       ],
-                      if (cardHeight >= 65 && item.location.isNotEmpty) ...[
+                      if (cardHeight >= 65 && item.displayLocation.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Row(
                           children: [
@@ -119,7 +125,7 @@ class ScheduleItemCard extends StatelessWidget {
                             const SizedBox(width: 2),
                             Expanded(
                               child: Text(
-                                item.location,
+                                item.displayLocation,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.labelSmall?.copyWith(
@@ -171,7 +177,7 @@ class ScheduleItemCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            '${item.startTimeFormatted} (${item.durationFormatted})',
+                            '${item.startTimeFormatted} (${item.formattedEstimatedDuration})',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: categoryColors.textColor.withValues(alpha: 0.8),
                             ),

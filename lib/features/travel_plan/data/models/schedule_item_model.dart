@@ -1,6 +1,24 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
+/// 이동 수단 5종 보장 정규화 함수
+String normalizeTransportMode(String rawMode) {
+  final mode = rawMode.trim();
+  if (mode == '지하철' || mode.contains('지하철') || mode == '기차' || mode.contains('KTX') || mode.contains('SRT')) {
+    return '지하철';
+  }
+  if (mode == '버스' || mode.contains('버스')) {
+    return '버스';
+  }
+  if (mode == '자동차' || mode.contains('자가용') || mode.contains('렌터카') || mode.contains('택시') || mode.contains('차량')) {
+    return '자동차';
+  }
+  if (mode == '도보' || mode.contains('보행') || mode.contains('걷기') || mode.contains('걸어서')) {
+    return '도보';
+  }
+  return '기타';
+}
+
 /// 개별 일정 블록 모델
 @immutable
 class ScheduleItemModel {
@@ -19,7 +37,11 @@ class ScheduleItemModel {
   // 이동 카테고리 전용 상세 정보
   final String origin; // 출발지
   final String destination; // 목적지
-  final String transportMode; // 이동 수단 (예: KTX, 지하철, 버스, 렌터카, 도보 등)
+  final String transportMode; // 이동 수단 5종 ('지하철', '버스', '자동차', '도보', '기타')
+
+  // 1분 단위 정확한 예상 이동시간 및 거리 정보
+  final int? estimatedDurationMinutes;
+  final int? estimatedDistanceMeters;
 
   const ScheduleItemModel({
     required this.id,
@@ -36,6 +58,8 @@ class ScheduleItemModel {
     this.origin = '',
     this.destination = '',
     this.transportMode = '',
+    this.estimatedDurationMinutes,
+    this.estimatedDistanceMeters,
   });
 
   /// 종료 슬롯 인덱스 (non-inclusive)
@@ -55,7 +79,7 @@ class ScheduleItemModel {
     return '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
   }
 
-  /// 소요 시간 포맷 (예: "1시간 30분")
+  /// 30분 그리드 기반 소요 시간 포맷 (예: "1시간 30분")
   String get durationFormatted {
     final totalMinutes = durationSlots * 30;
     final hours = totalMinutes ~/ 60;
@@ -67,6 +91,23 @@ class ScheduleItemModel {
       return '$hours시간';
     } else {
       return '$minutes분';
+    }
+  }
+
+  /// 1분 단위 정확한 소요시간 표시 텍스트 (예: "예상 37분" 또는 "예상 1시간 14분")
+  String get formattedEstimatedDuration {
+    if (estimatedDurationMinutes == null || estimatedDurationMinutes! <= 0) {
+      return durationFormatted;
+    }
+    final mins = estimatedDurationMinutes!;
+    final hours = mins ~/ 60;
+    final remMins = mins % 60;
+    if (hours > 0 && remMins > 0) {
+      return '예상 $hours시간 $remMins분';
+    } else if (hours > 0) {
+      return '예상 $hours시간';
+    } else {
+      return '예상 $mins분';
     }
   }
 
@@ -97,8 +138,9 @@ class ScheduleItemModel {
         parts.add('도착: $destination');
       }
 
-      if (transportMode.isNotEmpty) {
-        parts.add('($transportMode)');
+      final normalizedMode = normalizeTransportMode(transportMode);
+      if (normalizedMode.isNotEmpty) {
+        parts.add('($normalizedMode)');
       }
 
       if (parts.isNotEmpty) {
@@ -123,6 +165,8 @@ class ScheduleItemModel {
     String? origin,
     String? destination,
     String? transportMode,
+    int? estimatedDurationMinutes,
+    int? estimatedDistanceMeters,
   }) {
     return ScheduleItemModel(
       id: id ?? this.id,
@@ -138,7 +182,9 @@ class ScheduleItemModel {
       memo: memo ?? this.memo,
       origin: origin ?? this.origin,
       destination: destination ?? this.destination,
-      transportMode: transportMode ?? this.transportMode,
+      transportMode: transportMode != null ? normalizeTransportMode(transportMode) : this.transportMode,
+      estimatedDurationMinutes: estimatedDurationMinutes ?? this.estimatedDurationMinutes,
+      estimatedDistanceMeters: estimatedDistanceMeters ?? this.estimatedDistanceMeters,
     );
   }
 
@@ -157,7 +203,9 @@ class ScheduleItemModel {
       'memo': memo,
       'origin': origin,
       'destination': destination,
-      'transportMode': transportMode,
+      'transportMode': normalizeTransportMode(transportMode),
+      'estimatedDurationMinutes': estimatedDurationMinutes,
+      'estimatedDistanceMeters': estimatedDistanceMeters,
     };
   }
 
@@ -167,6 +215,8 @@ class ScheduleItemModel {
       if (value is Timestamp) return value.toDate();
       return DateTime.now();
     }
+
+    final rawMode = json['transportMode'] as String? ?? '';
 
     return ScheduleItemModel(
       id: json['id'] as String,
@@ -182,7 +232,9 @@ class ScheduleItemModel {
       memo: json['memo'] as String? ?? '',
       origin: json['origin'] as String? ?? '',
       destination: json['destination'] as String? ?? '',
-      transportMode: json['transportMode'] as String? ?? '',
+      transportMode: normalizeTransportMode(rawMode),
+      estimatedDurationMinutes: json['estimatedDurationMinutes'] as int?,
+      estimatedDistanceMeters: json['estimatedDistanceMeters'] as int?,
     );
   }
 
@@ -202,12 +254,16 @@ class ScheduleItemModel {
       'memo': memo,
       'origin': origin,
       'destination': destination,
-      'transport_mode': transportMode,
+      'transport_mode': normalizeTransportMode(transportMode),
+      'estimated_duration_minutes': estimatedDurationMinutes,
+      'estimated_distance_meters': estimatedDistanceMeters,
     };
   }
 
   /// SQLite DB 전용 Map 역직렬화
   factory ScheduleItemModel.fromSqliteMap(Map<String, dynamic> map) {
+    final rawMode = map['transport_mode'] as String? ?? '';
+
     return ScheduleItemModel(
       id: map['id'] as String,
       travelId: map['travel_id'] as String,
@@ -222,7 +278,9 @@ class ScheduleItemModel {
       memo: map['memo'] as String? ?? '',
       origin: map['origin'] as String? ?? '',
       destination: map['destination'] as String? ?? '',
-      transportMode: map['transport_mode'] as String? ?? '',
+      transportMode: normalizeTransportMode(rawMode),
+      estimatedDurationMinutes: map['estimated_duration_minutes'] as int?,
+      estimatedDistanceMeters: map['estimated_distance_meters'] as int?,
     );
   }
 }

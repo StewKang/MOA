@@ -20,8 +20,7 @@ class AppDatabase {
     if (_database != null && _database!.isOpen) {
       return _database;
     }
-    
-    // 여러 비동기 호출이 동시에 들어와도 _initDatabase()가 단 1회만 실행되도록 락 체이닝
+
     _initFuture ??= _initDatabase();
     try {
       _database = await _initFuture;
@@ -42,7 +41,7 @@ class AppDatabase {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         // SQLite 외래키(Foreign Key) 제약조건 활성화
         await db.execute('PRAGMA foreign_keys = ON;');
@@ -55,11 +54,14 @@ class AppDatabase {
         if (oldVersion < 2) {
           await _upgradeTablesToV2(db);
         }
+        if (oldVersion < 3) {
+          await _upgradeTablesToV3(db);
+        }
       },
     );
   }
 
-  /// DDL 구문: 테이블 생성 (v2 스키마 반영)
+  /// DDL 구문: 테이블 생성 (v3 스키마 반영)
   Future<void> _createTables(Database db) async {
     // 1. 사용자 정보 테이블
     await db.execute('''
@@ -117,6 +119,8 @@ class AppDatabase {
         origin TEXT,
         destination TEXT,
         transport_mode TEXT,
+        estimated_duration_minutes INTEGER,
+        estimated_distance_meters INTEGER,
         FOREIGN KEY (travel_id) REFERENCES travel_plans (travel_id) ON DELETE CASCADE
       );
     ''');
@@ -167,16 +171,13 @@ class AppDatabase {
 
   /// v1 -> v2 마이그레이션 스크립트
   Future<void> _upgradeTablesToV2(Database db) async {
-    // travel_plans 신규 컬럼 추가
     await db.execute('ALTER TABLE travel_plans ADD COLUMN owner_id TEXT;');
     await db.execute('ALTER TABLE travel_plans ADD COLUMN invite_code TEXT;');
     await db.execute('ALTER TABLE travel_plans ADD COLUMN updated_at TEXT;');
 
-    // schedule_items 위경도 컬럼 추가
     await db.execute('ALTER TABLE schedule_items ADD COLUMN latitude REAL;');
     await db.execute('ALTER TABLE schedule_items ADD COLUMN longitude REAL;');
 
-    // 신규 테이블 생성
     await db.execute('''
       CREATE TABLE IF NOT EXISTS users (
         user_id TEXT PRIMARY KEY,
@@ -239,6 +240,18 @@ class AppDatabase {
     ''');
   }
 
+  /// v2 -> v3 마이그레이션 스크립트 (1분 단위 소요시간/거리 컬럼 추가)
+  Future<void> _upgradeTablesToV3(Database db) async {
+    try {
+      await db.execute(
+          'ALTER TABLE schedule_items ADD COLUMN estimated_duration_minutes INTEGER;');
+    } catch (_) {}
+    try {
+      await db.execute(
+          'ALTER TABLE schedule_items ADD COLUMN estimated_distance_meters INTEGER;');
+    } catch (_) {}
+  }
+
   /// 최초 실행 시 기본 시드(Seed) 과거 일정을 DB에 자동 삽입
   Future<void> _seedInitialData(Database db) async {
     final now = DateTime.now();
@@ -266,11 +279,13 @@ class AppDatabase {
       'duration_slots': 2,
       'category': 'transport',
       'title': 'KTX 부산역 이동',
-      'location': '서울역 ➔ 부산역 (KTX/기차)',
+      'location': '서울역 ➔ 부산역 (지하철)',
       'memo': '짐 보관소에 가방 맡기기',
       'origin': '서울역',
       'destination': '부산역',
-      'transport_mode': 'KTX/기차',
+      'transport_mode': '지하철',
+      'estimated_duration_minutes': 165,
+      'estimated_distance_meters': 325000,
     });
 
     await db.insert('schedule_items', {
@@ -326,11 +341,13 @@ class AppDatabase {
       'duration_slots': 3,
       'category': 'transport',
       'title': '제주 공항 도착 & 렌터카 인수',
-      'location': '제주공항 (비행기)',
+      'location': '제주공항 (기타)',
       'memo': '차량 외관 사진 촬영 필수',
       'origin': '김포공항',
       'destination': '제주공항',
-      'transport_mode': '비행기',
+      'transport_mode': '기타',
+      'estimated_duration_minutes': 70,
+      'estimated_distance_meters': 450000,
     });
   }
 

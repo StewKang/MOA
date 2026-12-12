@@ -9,6 +9,7 @@ import '../../features/tools/presentation/kakao_map_test_screen.dart';
 import '../../features/tools/presentation/offline_map_screen.dart';
 import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/travel_plan/presentation/screens/all_travel_plans_screen.dart';
+import '../../features/travel_plan/presentation/screens/map_place_picker_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_create_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_edit_screen.dart';
 import '../../shared/presentation/main_scaffold.dart';
@@ -112,6 +113,17 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'offlineMap',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OfflineMapScreen(),
+      ),
+
+      // 쉘 외부(전체 화면)에서 열리는 지도 장소 선택 전용 화면
+      GoRoute(
+        path: '/travel-plan/map-picker',
+        name: 'mapPlacePicker',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final query = state.uri.queryParameters['query'];
+          return MapPlacePickerScreen(initialQuery: query);
+        },
       ),
     ],
   );

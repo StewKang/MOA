@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/map/models/place_candidate.dart';
 import '../../data/models/travel_plan_model.dart';
 import '../providers/travel_plan_provider.dart';
 import '../widgets/past_plan_import_sheet.dart';
@@ -92,6 +93,17 @@ class _TravelPlanCreateScreenState
     );
   }
 
+  Future<void> _openMapPlacePicker() async {
+    final pickedPlace = await context.push<PlaceCandidate>(
+      '/travel-plan/map-picker',
+    );
+    if (pickedPlace != null && mounted) {
+      setState(() {
+        _destinationController.text = pickedPlace.placeName;
+      });
+    }
+  }
+
   Future<void> _submitNewPlan() async {
     if (_formKey.currentState!.validate() && _selectedDateRange != null) {
       if (_importedPastPlan != null) {
@@ -143,7 +155,7 @@ class _TravelPlanCreateScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // '과거 일정 가져오기' 안내 배너
+              // '기존 일정 불러오기' 안내 배너
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
@@ -232,17 +244,36 @@ class _TravelPlanCreateScreenState
               ),
               const SizedBox(height: 20),
 
-              // 여행 목적지 입력 (선택)
-              TextFormField(
-                controller: _destinationController,
-                decoration: InputDecoration(
-                  labelText: '목적지 (선택)',
-                  hintText: '예: 제주특별자치도, 부산, 도쿄',
-                  prefixIcon: const Icon(Icons.location_on_outlined),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+              // 여행 목적지 입력 (선택) + '지도에서 검색' 아이콘 버튼 (오버플로우 방지)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _destinationController,
+                      decoration: InputDecoration(
+                        labelText: '목적지 (선택)',
+                        hintText: '예: 제주, 부산, 해운대',
+                        prefixIcon: const Icon(Icons.location_on_outlined),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    onPressed: _openMapPlacePicker,
+                    style: IconButton.styleFrom(
+                      padding: const EdgeInsets.all(16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.map_rounded),
+                    tooltip: '지도에서 검색',
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
 
