@@ -1,0 +1,134 @@
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'meeting_point_calculator.dart';
+import 'meeting_point_model.dart';
+
+@immutable
+class MeetingPointState {
+  final List<DeparturePoint> departures;
+  final List<RecommendedMeetingPoint> recommendations;
+  final RecommendedMeetingPoint? selectedPoint;
+  final bool isLoading;
+  final String? errorMessage;
+
+  const MeetingPointState({
+    this.departures = const [],
+    this.recommendations = const [],
+    this.selectedPoint,
+    this.isLoading = false,
+    this.errorMessage,
+  });
+
+  MeetingPointState copyWith({
+    List<DeparturePoint>? departures,
+    List<RecommendedMeetingPoint>? recommendations,
+    RecommendedMeetingPoint? selectedPoint,
+    bool? isLoading,
+    String? errorMessage,
+    bool clearSelection = false,
+    bool clearError = false,
+  }) {
+    return MeetingPointState(
+      departures: departures ?? this.departures,
+      recommendations: recommendations ?? this.recommendations,
+      selectedPoint:
+          clearSelection ? null : selectedPoint ?? this.selectedPoint,
+      isLoading: isLoading ?? this.isLoading,
+      errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
+    );
+  }
+}
+
+class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
+  final MeetingPointCalculator _calculator;
+
+  MeetingPointNotifier(this._calculator)
+      : super(const MeetingPointState());
+
+  void addDeparture(DeparturePoint departure) {
+    if (state.departures.any((e) => e.userId == departure.userId)) {
+      return;
+    }
+
+    state = state.copyWith(
+      departures: [...state.departures, departure],
+      recommendations: [],
+      clearSelection: true,
+      clearError: true,
+    );
+  }
+
+  void removeDeparture(String userId) {
+    state = state.copyWith(
+      departures: state.departures
+          .where((e) => e.userId != userId)
+          .toList(),
+      recommendations: [],
+      clearSelection: true,
+      clearError: true,
+    );
+  }
+
+  void selectMeetingPoint(RecommendedMeetingPoint point) {
+    state = state.copyWith(
+      selectedPoint: point,
+      clearError: true,
+    );
+  }
+
+  Future<void> calculate() async {
+    if (state.departures.length < 2) {
+      state = state.copyWith(
+        errorMessage: '참여자를 최소 2명 등록해 주세요.',
+      );
+      return;
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      recommendations: [],
+      clearSelection: true,
+      clearError: true,
+    );
+
+    try {
+      final results =
+          await _calculator.calculateOptimalMeetingPoints(
+        List<DeparturePoint>.unmodifiable(state.departures),
+      );
+
+      if (results.isEmpty) {
+        throw Exception('추천할 수 있는 집결지가 없습니다.');
+      }
+
+      state = state.copyWith(
+        recommendations: results,
+        selectedPoint: results.first,
+        isLoading: false,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+    }
+  }
+
+  void clear() {
+    state = const MeetingPointState();
+  }
+}
+
+final meetingPointCalculatorProvider =
+    Provider<MeetingPointCalculator>((ref) {
+  return DefaultMeetingPointCalculator();
+});
+
+final meetingPointProvider =
+    StateNotifierProvider<MeetingPointNotifier, MeetingPointState>((ref) {
+  return MeetingPointNotifier(
+    ref.watch(meetingPointCalculatorProvider),
+  );
+});
