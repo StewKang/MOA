@@ -9,6 +9,8 @@ class KakaoMapViewWidget extends StatefulWidget {
   final PlaceCandidate? destination;
   final List<PlaceCandidate> candidates;
   final List<PlaceCandidate> pathPoints;
+  /// 여러 참여자의 개별 경로를 동시에 표시한다.
+  final List<List<PlaceCandidate>> routeLines;
   final double centerLat;
   final double centerLng;
   final double zoomScale;
@@ -20,6 +22,7 @@ class KakaoMapViewWidget extends StatefulWidget {
     this.destination,
     this.candidates = const [],
     this.pathPoints = const [],
+    this.routeLines = const [],
     required this.centerLat,
     required this.centerLng,
     this.zoomScale = 1.0,
@@ -62,7 +65,7 @@ class _KakaoMapViewWidgetState extends State<KakaoMapViewWidget>
   /// 카카오 Static Map 타일 이미지 URL 생성
   String _buildKakaoStaticMapUrl() {
     final level = (5 - (widget.zoomScale * 2)).clamp(1, 10).round();
-    return 'https://dapi.kakao.com/v2/maps/staticmap?center=${widget.centerLng},${widget.centerLat}&level=$level&w=800&h=500';
+    return 'https://dapi.kakao.com/v2/maps/staticmap?center=${widget.centerLng},${widget.centerLat}&lv=$level&size=800x500';
   }
 
   /// 위도/경도 및 줌 레벨 기반 OSM/Slippy 타일 X,Y 좌표 산출
@@ -105,7 +108,7 @@ class _KakaoMapViewWidgetState extends State<KakaoMapViewWidget>
                     child: _buildMapBackground(colorScheme),
                   ),
 
-                  // 2. 경로 그리기 (Polyline Path Painter)
+                  // 2. 기존 단일 경로 및 집결지 화면의 다중 경로 표시
                   if (widget.pathPoints.length >= 2)
                     Positioned.fill(
                       child: CustomPaint(
@@ -119,6 +122,27 @@ class _KakaoMapViewWidgetState extends State<KakaoMapViewWidget>
                         ),
                       ),
                     ),
+                  ...widget.routeLines.asMap().entries
+                      .where((entry) => entry.value.length >= 2)
+                      .map((entry) => Positioned.fill(
+                            child: CustomPaint(
+                              painter: _RoutePolylinePainter(
+                                points: entry.value,
+                                centerLat: widget.centerLat,
+                                centerLng: widget.centerLng,
+                                zoomScale: widget.zoomScale,
+                                canvasSize: size,
+                                lineColor: <Color>[
+                                  colorScheme.primary,
+                                  colorScheme.tertiary,
+                                  colorScheme.error,
+                                  colorScheme.secondary,
+                                  Colors.deepPurple,
+                                  Colors.teal,
+                                ][entry.key % 6],
+                              ),
+                            ),
+                          )),
 
                   // 3. 마커 표시 (Origin, Destination, Candidates)
                   ..._buildMarkers(context, size),
