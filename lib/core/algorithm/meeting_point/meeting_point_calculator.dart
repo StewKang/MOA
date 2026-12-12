@@ -1,54 +1,260 @@
+
+import 'package:flutter/foundation.dart';
+
+import '../../map/models/place_candidate.dart';
+import '../../map/services/kakao_search_service.dart';
+import '../../map/services/transit_route_service.dart';
+import '../../map/models/transit_route_summary.dart';
+
 import 'meeting_point_model.dart';
 
-/// [인터페이스] 이동시간 기반 최적 중간 집결지 계산 알고리즘 서비스
-/// 다른 팀원이 이 추상 클래스를 상속받아 실제 알고리즘(예: Weighted Centroid, Transit API 등)을 구현하게 됩니다.
+/// 이동시간 기반 최적 집결지 계산 인터페이스
 abstract class MeetingPointCalculator {
-  /// 여러 동행자의 출발지 목록을 기반으로 최적의 중간 집결지 장소들을 계산합니다.
   Future<List<RecommendedMeetingPoint>> calculateOptimalMeetingPoints(
     List<DeparturePoint> departures,
   );
 }
 
-/// [더미/테스트 구현체] 다른 팀원의 실제 알고리즘 완성 전까지 기본 탑재되는 예시 서비스
+/// 실제 이동시간 기반 집결지 추천 알고리즘
 class DefaultMeetingPointCalculator implements MeetingPointCalculator {
+  final KakaoSearchService _searchService;
+  final TransitRouteService _routeService;
+
+  /// 평균 이동시간 가중치
+  final double averageWeight;
+
+  /// 최장 이동시간 가중치
+  final double maximumWeight;
+
+  final int candidateRadiusMeters;
+  final int maxCandidateCount;
+  final int recommendationCount;
+
+  DefaultMeetingPointCalculator({
+    KakaoSearchService? searchService,
+    TransitRouteService? routeService,
+    this.averageWeight = 0.5,
+    this.maximumWeight = 0.5,
+    this.candidateRadiusMeters = 10000,
+    this.maxCandidateCount = 30,
+    this.recommendationCount = 3,
+  })  : _searchService = searchService ?? KakaoSearchService(),
+        _routeService = routeService ?? KakaoTransitRouteService(
+          searchService: searchService,
+        ) {
+    if (averageWeight < 0 ||
+        maximumWeight < 0 ||
+        averageWeight + maximumWeight <= 0) {
+      throw ArgumentError('최적화 가중치가 올바르지 않습니다.');
+    }
+  }
+
   @override
   Future<List<RecommendedMeetingPoint>> calculateOptimalMeetingPoints(
     List<DeparturePoint> departures,
   ) async {
+    _validateDepartures(departures);
+
+    if (departures.length < 2) {
+      throw ArgumentError('집결지 추천에는 참여자가 2명 이상 필요합니다.');
+    }
+
+    if (!_searchService.hasRestApiKey) {
+      throw StateError('카카오 REST API 키를 설정해 주세요.');
+    }
+
+    final center = _calculateCenter(departures);
+
+    // 1. 실제 장소 후보 검색
+    final candidates =
+        await _searchService.searchMeetingPointCandidates(
+      latitude: center.latitude,
+      longitude: center.longitude,
+      radiusMeters: candidateRadiusMeters,
+      maxResults: maxCandidateCount,
+    );
+
+    if (candidates.isEmpty) {
+      throw Exception('주변에서 집결지 후보를 찾지 못했습니다.');
+    }
+
+    // 2. 각 후보지의 참여자별 이동시간 계산
+    final evaluatedCandidates = <RecommendedMeetingPoint>[];
+
+    for (final candidate in candidates) {
+      try {
+        final participantResults = <ParticipantTravelTime>[];
+
+        for (final departure in departures) {
+          final origin = PlaceCandidate(
+            id: departure.userId,
+            placeName: departure.locationName.isEmpty
+                ? departure.userName
+                : departure.locationName,
+            latitude: departure.latitude,
+            longitude: departure.longitude,
+          );
+
+          final route = await _routeService.calculateRouteForMode(
+            origin: origin,
+            destination: candidate,
+            transportMode: departure.transportMode,
+          );
+
+          participantResults.add(
+            _convertParticipantResult(departure, route),
+          );
+        }
+
+        if (participantResults.length != departures.length) {
+          continue;
+        }
+
+        // 3. 평균 이동시간
+        final totalTime = participantResults.fold<int>(
+          0,
+          (sum, result) => sum + result.travelTimeMinutes,
+        );
+
+        final averageTime = totalTime / participantResults.length;
+
+        // 4. 최장 이동시간
+        final maximumTime = participantResults
+            .map((result) => result.travelTimeMinutes)
+            .reduce((a, b) => a > b ? a : b);
+
+        // 5. 가중치 정규화
+        final weightSum = averageWeight + maximumWeight;
+        final normalizedAverageWeight = averageWeight / weightSum;
+        final normalizedMaximumWeight = maximumWeight / weightSum;
+
+        // 6. 최적화 목적함수
+        final cost =
+            normalizedAverageWeight * averageTime +
+            normalizedMaximumWeight * maximumTime;
+
+        final fallbackCount =
+            participantResults.where((e) => e.isFallback).length;
+
+        evaluatedCandidates.add(
+          RecommendedMeetingPoint(
+            locationName: candidate.placeName,
+            address: candidate.displayAddress,
+            latitude: candidate.latitude,
+            longitude: candidate.longitude,
+            averageTravelTimeMinutes: averageTime,
+            maxTravelTimeMinutes: maximumTime,
+            cost: cost,
+            participantTimes: participantResults,
+            description: fallbackCount == 0
+                ? '모든 참여자의 실제 경로 데이터를 이용해 계산했습니다.'
+                : '$fallbackCount명의 이동시간이 거리 기반 추정값으로 계산되었습니다.',
+          ),
+        );
+      } catch (e) {
+        debugPrint(
+          '집결지 후보 계산 실패: ${candidate.placeName} / $e',
+        );
+        continue;
+      }
+    }
+
+    if (evaluatedCandidates.isEmpty) {
+      throw Exception(
+        '이동시간을 계산할 수 있는 집결지 후보가 없습니다.',
+      );
+    }
+
+    // 7. Cost가 낮은 후보부터 정렬
+    evaluatedCandidates.sort((a, b) {
+      final costComparison = a.cost.compareTo(b.cost);
+
+      if (costComparison != 0) {
+        return costComparison;
+      }
+
+      return a.maxTravelTimeMinutes.compareTo(
+        b.maxTravelTimeMinutes,
+      );
+    });
+
+    // 8. 상위 후보 반환
+    return evaluatedCandidates
+        .take(recommendationCount)
+        .toList();
+  }
+
+  /// 참여자별 경로 결과를 알고리즘 출력 모델로 변환
+  ParticipantTravelTime _convertParticipantResult(
+    DeparturePoint departure,
+    TransitRouteSummary route,
+  ) {
+    return ParticipantTravelTime(
+      userId: departure.userId,
+      userName: departure.userName,
+      transportMode: departure.transportMode,
+      travelTimeMinutes: route.totalDurationMinutes,
+      distanceMeters: route.totalDistanceMeters,
+      transferCount: route.transferCount,
+      isFallback: route.isFallback,
+      routePoints: route.routePoints
+          .map(
+            (point) => MeetingPointCoordinate(
+              latitude: point.latitude,
+              longitude: point.longitude,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  /// 참여자 출발 좌표의 중심 계산
+  MeetingPointCoordinate _calculateCenter(
+    List<DeparturePoint> departures,
+  ) {
+    double totalLatitude = 0;
+    double totalLongitude = 0;
+
+    for (final departure in departures) {
+      totalLatitude += departure.latitude;
+      totalLongitude += departure.longitude;
+    }
+
+    return MeetingPointCoordinate(
+      latitude: totalLatitude / departures.length,
+      longitude: totalLongitude / departures.length,
+    );
+  }
+
+  /// 입력 데이터 검증
+  void _validateDepartures(List<DeparturePoint> departures) {
     if (departures.isEmpty) {
-      return [];
+      throw ArgumentError('참여자 정보가 없습니다.');
     }
 
-    // 1. 위경도 단순 평균값(중심점) 계산
-    double totalLat = 0.0;
-    double totalLng = 0.0;
+    final userIds = <String>{};
 
-    for (final point in departures) {
-      totalLat += point.latitude;
-      totalLng += point.longitude;
+    for (final departure in departures) {
+      if (departure.userId.trim().isEmpty) {
+        throw ArgumentError('참여자 ID가 비어 있습니다.');
+      }
+
+      if (!userIds.add(departure.userId)) {
+        throw ArgumentError('중복된 참여자 ID가 있습니다.');
+      }
+
+      if (!departure.latitude.isFinite ||
+          !departure.longitude.isFinite ||
+          departure.latitude < -90 ||
+          departure.latitude > 90 ||
+          departure.longitude < -180 ||
+          departure.longitude > 180 ||
+          (departure.latitude == 0 &&
+              departure.longitude == 0)) {
+        throw ArgumentError(
+          '${departure.userName}의 출발 좌표가 올바르지 않습니다.',
+        );
+      }
     }
-
-    final avgLat = totalLat / departures.length;
-    final avgLng = totalLng / departures.length;
-
-    // 2. 가상 예시 집결지 장소 반환
-    return [
-      RecommendedMeetingPoint(
-        locationName: '중간 지점 강남역 (추천 1위)',
-        address: '서울특별시 강남구 강남대로 396',
-        latitude: avgLat,
-        longitude: avgLng,
-        averageTravelTimeMinutes: 25,
-        description: '참여자 이동 시간 편차가 가장 적은 최적 지점입니다.',
-      ),
-      RecommendedMeetingPoint(
-        locationName: '고속터미널역 (대중교통 환승 우수)',
-        address: '서울특별시 서초구 신반포로 188',
-        latitude: avgLat + 0.01,
-        longitude: avgLng - 0.01,
-        averageTravelTimeMinutes: 30,
-        description: '지하철 3/7/9호선 환승이 편리한 지점입니다.',
-      ),
-    ];
   }
 }
