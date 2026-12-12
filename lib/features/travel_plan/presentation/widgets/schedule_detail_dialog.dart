@@ -13,7 +13,7 @@ String normalizeTransportMode(String? mode) {
   return '지하철';
 }
 
-/// 일정 상세 정보 입력 및 수정 다이얼로그 (이동 카드 전용 출발/목적지 & 지도 위치 위경도 반영)
+/// 일정 상세 정보 입력 및 수정 다이얼로그 (이동 카드 전용 출발/목적지 & 목적지 위경도 자동 연동)
 class ScheduleDetailDialog extends StatefulWidget {
   final ScheduleItemModel item;
   final ValueChanged<ScheduleItemModel> onSave;
@@ -150,14 +150,19 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
     }
   }
 
-  Future<void> _openMapPlacePickerFor(TextEditingController controller, {bool isMainLocation = false}) async {
+  Future<void> _openMapPlacePickerFor(
+    TextEditingController controller, {
+    bool isMainLocation = false,
+    bool isDestination = false,
+  }) async {
     final pickedPlace = await context.push<PlaceCandidate>(
       '/travel-plan/map-picker',
     );
     if (pickedPlace != null && mounted) {
       setState(() {
         controller.text = pickedPlace.placeName;
-        if (isMainLocation) {
+        // 일반 장소이거나, 이동 카테고리의 '목적지'인 경우 위경도를 메인 마커 좌표로 반영
+        if (isMainLocation || isDestination) {
           _selectedLatitude = pickedPlace.latitude;
           _selectedLongitude = pickedPlace.longitude;
         }
@@ -321,8 +326,8 @@ class _ScheduleDetailDialogState extends State<ScheduleDetailDialog> {
                       const SizedBox(width: 8),
                       IconButton.outlined(
                         icon: const Icon(Icons.map_rounded),
-                        tooltip: '목적지 지도에서 검색',
-                        onPressed: () => _openMapPlacePickerFor(_destinationController),
+                        tooltip: '목적지 지도에서 검색 (도착지 위경도 연동)',
+                        onPressed: () => _openMapPlacePickerFor(_destinationController, isDestination: true),
                       ),
                     ],
                   ),
