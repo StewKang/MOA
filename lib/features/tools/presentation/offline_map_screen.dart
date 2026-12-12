@@ -7,7 +7,7 @@ import '../../travel_plan/presentation/providers/travel_plan_provider.dart';
 import '../../travel_plan/data/models/schedule_item_model.dart';
 import '../../travel_plan/data/models/travel_plan_model.dart';
 
-/// 오프라인 지도 및 장소 리스트 화면 (Flutter Map + 슬라이딩 사이드 리스트 + 여행 선택기)
+/// 오프라인 지도 및 장소 리스트 화면 (Flutter Map + 슬라이딩 사이드 리스트 + 장소 메모 수정 기능)
 class OfflineMapScreen extends ConsumerStatefulWidget {
   const OfflineMapScreen({super.key});
 
@@ -25,7 +25,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
   @override
   void initState() {
     super.initState();
-    // 화면 진입 시 만약 활성 계획이 없고 전체 계획이 있다면 첫 번째 계획 자동 로드
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = ref.read(travelPlanProvider);
       if (state.currentPlan == null && state.allPlans.isNotEmpty) {
@@ -42,6 +41,75 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
   void _zoomOut() {
     final currentZoom = _mapController.camera.zoom;
     _mapController.move(_mapController.camera.center, currentZoom - 1);
+  }
+
+  /// 선택된 장소의 제목 및 메모 수정 다이얼로그 오픈
+  void _showEditMemoDialog(ScheduleItemModel item) {
+    final titleController = TextEditingController(text: item.title);
+    final memoController = TextEditingController(text: item.memo);
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('장소 정보 및 메모 수정'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                decoration: const InputDecoration(
+                  labelText: '일정/장소 제목',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: memoController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: '메모 내용',
+                  border: OutlineInputBorder(),
+                  hintText: '이 장소와 관련된 메모를 입력하세요.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final updatedItem = item.copyWith(
+                title: titleController.text.trim().isNotEmpty
+                    ? titleController.text.trim()
+                    : item.title,
+                memo: memoController.text.trim(),
+              );
+
+              // Provider를 통해 로컬 및 원격 DB에 업데이트 반영
+              ref.read(travelPlanProvider.notifier).addOrUpdateItem(updatedItem);
+
+              setState(() {
+                _selectedItem = updatedItem;
+              });
+
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('장소 정보가 수정되었습니다.'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -65,7 +133,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
       appBar: AppBar(
         title: const Text('오프라인 지도 및 장소 리스트'),
         actions: [
-          // 우측 사이드 슬라이드 리스트 열기 버튼
           Builder(
             builder: (context) => IconButton(
               icon: const Icon(Icons.list_alt_rounded),
@@ -76,14 +143,12 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      // 우측 슬라이드 드로어
       endDrawer: Drawer(
         width: 320,
         child: SafeArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. 드로어 상단: 여행 선택 드롭다운 및 요약 정보
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -110,8 +175,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // 여행 선택 드롭다운
                     if (planState.allPlans.isNotEmpty)
                       DropdownButtonHideUnderline(
                         child: Container(
@@ -161,8 +224,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                   ],
                 ),
               ),
-
-              // 2. 드로어 하단: 스크롤 가능한 장소/일정 리스트
               Expanded(
                 child: validMarkers.isEmpty
                     ? Center(
@@ -250,7 +311,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
       ),
       body: Stack(
         children: [
-          // 1. 플러터 맵 뷰어
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -314,11 +374,9 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
               ),
             ],
           ),
-
-          // 2. 우측 하단 줌인 / 줌아웃 컨트롤 버튼
           Positioned(
             right: 16,
-            bottom: _selectedItem != null ? 180 : 24,
+            bottom: _selectedItem != null ? 220 : 24,
             child: Column(
               children: [
                 FloatingActionButton.small(
@@ -335,8 +393,6 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
               ],
             ),
           ),
-
-          // 3. 하단 마커 터치 시 나타나는 상세 토글 카드 (오버레이)
           if (_selectedItem != null)
             Positioned(
               bottom: 24,
@@ -356,16 +412,38 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Chip(
-                            label: Text(_selectedItem!.categoryLabel),
-                            backgroundColor: colorScheme.primaryContainer,
-                            labelStyle: TextStyle(
-                              color: colorScheme.onPrimaryContainer,
-                            ),
+                          // 헷갈리는 카테고리 칩 버튼 제거 -> 깔끔한 텍스트 뱃지 (비클릭성 라벨)로 대체
+                          Row(
+                            children: [
+                              Icon(
+                                _getCategoryIcon(_selectedItem!.category),
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _selectedItem!.categoryLabel,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => setState(() => _selectedItem = null),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // 수정 버튼 추가
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 20),
+                                tooltip: '장소 및 메모 수정',
+                                onPressed: () => _showEditMemoDialog(_selectedItem!),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 20),
+                                onPressed: () => setState(() => _selectedItem = null),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -376,13 +454,15 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '장소: ${_selectedItem!.displayLocation}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                      if (_selectedItem!.displayLocation.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '장소: ${_selectedItem!.displayLocation}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                       if (_selectedItem!.memo.isNotEmpty) ...[
                         const SizedBox(height: 8),
                         Text(
@@ -402,7 +482,7 @@ class _OfflineMapScreenState extends ConsumerState<OfflineMapScreen> {
     );
   }
 
-  IconData _getCategoryIcon(String category) {
+    IconData _getCategoryIcon(String category) {
     switch (category) {
       case 'transport':
         return Icons.directions_car_rounded;
