@@ -6,6 +6,7 @@ import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/tools/presentation/kakao_map_test_screen.dart';
+import '../../features/tools/presentation/offline_map_screen.dart';
 import '../../features/tools/presentation/tools_screen.dart';
 import '../../features/travel_plan/presentation/screens/all_travel_plans_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_create_screen.dart';
@@ -103,6 +104,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'kakaoMapTest',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const KakaoMapTestScreen(),
+      ),
+
+      // 쉘 외부(전체 화면)에서 열리는 오프라인 지도 및 메모 화면
+      GoRoute(
+        path: '/tools/offline-map',
+        name: 'offlineMap',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const OfflineMapScreen(),
       ),
     ],
   );

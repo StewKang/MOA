@@ -187,10 +187,14 @@ class ToolsScreen extends StatelessWidget {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text('${tool['title']} 기능 준비 중입니다.')),
-                      );
+                      final tag = tool['tag'];
+                      if (tag == 'offline_map') {
+                        context.push('/tools/offline-map');
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('${tool['title']} 기능 준비 중입니다.')),
+                        );
+                      }
                     },
                   ),
                 );
