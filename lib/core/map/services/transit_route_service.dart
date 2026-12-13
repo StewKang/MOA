@@ -163,7 +163,7 @@ class KakaoTransitRouteService implements TransitRouteService {
         'input_coord': 'WGS84',
         'output_coord': 'WGS84',
       }),
-      _searchService.restApiKey,
+      KakaoSearchService.restApiKey,
     );
 
     if (response['status'] != 'OK') {
@@ -255,7 +255,7 @@ class KakaoTransitRouteService implements TransitRouteService {
         'output_coord': 'WGS84',
         'route_mode': 'BROAD_FIRST',
       }),
-      _searchService.restApiKey,
+      KakaoSearchService.restApiKey,
     );
 
     if (response['status'] != 'OK') {
@@ -308,7 +308,7 @@ class KakaoTransitRouteService implements TransitRouteService {
         'output_coord': 'WGS84',
         'route_mode': 'BIKE_ONLY',
       }),
-      _searchService.restApiKey,
+      KakaoSearchService.restApiKey,
     );
 
     if (response['status'] != 'OK') {
@@ -364,7 +364,7 @@ class KakaoTransitRouteService implements TransitRouteService {
         'car_fuel': 'GASOLINE',
         'car_hipass': 'false',
       }),
-      _searchService.restApiKey,
+      KakaoSearchService.restApiKey,
     );
 
     final routes = (response['routes'] as List<dynamic>? ?? const [])
