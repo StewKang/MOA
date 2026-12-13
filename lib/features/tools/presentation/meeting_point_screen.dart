@@ -7,6 +7,7 @@ import '../../../core/algorithm/meeting_point/meeting_point_provider.dart';
 import '../../../core/map/models/place_candidate.dart';
 import '../../../core/map/services/kakao_search_service.dart';
 import '../../../core/map/widgets/kakao_map_view_widget.dart';
+import 'package:moa/features/travel_plan/presentation/providers/travel_plan_provider.dart';
 
 class MeetingPointScreen extends ConsumerStatefulWidget {
   const MeetingPointScreen({super.key});
@@ -25,6 +26,8 @@ class _MeetingPointScreenState extends ConsumerState<MeetingPointScreen> {
   List<PlaceCandidate> _searchResults = const [];
   PlaceCandidate? _selectedDeparturePlace;
   String? _searchError;
+  String? _selectedTravelId;
+  bool _isSavingToSchedule = false;
 
   @override
   void dispose() {
@@ -141,6 +144,11 @@ class _MeetingPointScreenState extends ConsumerState<MeetingPointScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(meetingPointProvider);
+    final travelPlanState = ref.watch(travelPlanProvider);
+    final availablePlans = travelPlanState.allPlans;
+    final selectedTravelId = availablePlans.any((plan) => plan.travelId == _selectedTravelId)
+        ? _selectedTravelId
+        : null;
     final selected = state.selectedPoint;
     final departures = state.departures;
 
@@ -396,85 +404,103 @@ class _MeetingPointScreenState extends ConsumerState<MeetingPointScreen> {
                     .read(meetingPointProvider.notifier)
                     .selectPoint(state.recommendations[index]),
               ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          final id = await ref
-                              .read(meetingPointProvider.notifier)
-                              .saveCurrent();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('집결지 추천 결과를 저장했어요. ($id)')),
-                          );
-                        } catch (error) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('저장 실패: $error')),
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.save_outlined),
-                      label: const Text('추천 결과 저장'),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '선택한 집결지를 여행 일정에 저장',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: '저장된 결과 불러오기',
-                    onPressed: () async {
-                      try {
-                        final rows = await ref
-                            .read(meetingPointProvider.notifier)
-                            .loadSaved();
-                        if (!context.mounted) return;
-                        if (rows.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('저장된 집결지 결과가 없습니다.')),
-                          );
-                          return;
-                        }
-                        showModalBottomSheet<void>(
-                          context: context,
-                          builder: (sheetContext) => SafeArea(
-                            child: ListView(
-                              shrinkWrap: true,
-                              children: [
-                                const ListTile(title: Text('저장된 집결지 결과')),
-                                ...rows.map((row) => ListTile(
-                                  leading: const Icon(Icons.history),
-                                  title: Text('집결지 추천 ${row['created_at']}'),
-                                  subtitle: Text('참여자/추천 결과 저장본'),
-                                  onTap: () async {
-                                    Navigator.pop(sheetContext);
-                                    try {
-                                      await ref.read(meetingPointProvider.notifier)
-                                          .restoreSaved(row['result_id'] as String);
-                                    } catch (error) {
-                                      if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(content: Text('불러오기 실패: $error')),
-                                      );
-                                    }
-                                  },
-                                )),
-                              ],
-                            ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      value: selectedTravelId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: '저장할 여행 일정',
+                        border: OutlineInputBorder(),
+                      ),
+                      hint: const Text('여행 일정을 선택해 주세요.'),
+                      items: availablePlans.map((plan) {
+                        return DropdownMenuItem<String>(
+                          value: plan.travelId,
+                          child: Text(
+                            plan.title,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         );
-                      } catch (error) {
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('저장 목록 조회 실패: $error')),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.history),
-                  ),
-                ],
+                      }).toList(),
+                      onChanged: _isSavingToSchedule
+                          ? null
+                          : (value) => setState(() => _selectedTravelId = value),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: selected == null ||
+                                selectedTravelId == null ||
+                                _isSavingToSchedule
+                            ? null
+                            : () async {
+                                setState(() => _isSavingToSchedule = true);
+                                try {
+                                  await ref
+                                      .read(travelPlanProvider.notifier)
+                                      .saveMeetingPointToSchedule(
+                                        travelId: selectedTravelId,
+                                        point: selected,
+                                      );
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('집결지를 여행 일정 첫째 날에 저장했습니다.'),
+                                    ),
+                                  );
+                                } catch (error) {
+                                  if (!mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('일정 저장 실패: $error'),
+                                      backgroundColor:
+                                          Theme.of(context).colorScheme.error,
+                                    ),
+                                  );
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _isSavingToSchedule = false);
+                                  }
+                                }
+                              },
+                        icon: _isSavingToSchedule
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.event_available),
+                        label: Text(
+                          _isSavingToSchedule ? '일정에 저장 중...' : '선택한 집결지를 일정에 추가',
+                        ),
+                      ),
+                    ),
+                    if (availablePlans.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          '저장할 여행 일정이 없습니다. 먼저 여행 일정을 만들어 주세요.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '첫째 날 09:00부터 빈 시간대를 찾아 1시간 일정으로 자동 배정합니다.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
             ),
             if (selected != null) ...[
