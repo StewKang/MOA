@@ -8,6 +8,7 @@ import 'package:moa/features/travel_plan/data/repositories/firebase_travel_plan_
 import 'package:moa/features/travel_plan/data/repositories/sqlite_travel_plan_repository.dart';
 import 'package:moa/features/travel_plan/data/repositories/sync_travel_plan_repository.dart';
 import 'package:moa/features/travel_plan/data/repositories/travel_plan_repository.dart';
+import 'package:moa/core/algorithm/meeting_point/meeting_point_model.dart';
 
 /// 일정 카드의 2D 타임테이블 레이아웃 계산 정보
 class ItemLayoutInfo {
@@ -264,6 +265,118 @@ class TravelPlanNotifier extends StateNotifier<TravelPlanState> {
     );
 
     return addOrUpdateItem(updatedItem);
+  }
+
+
+  /// 선택한 중간 집결지를 선택한 여행의 첫째 날 일정으로 저장한다.
+  /// SQLite 로컬 저장이 완료된 뒤에만 성공으로 반환한다.
+  Future<void> saveMeetingPointToSchedule({
+    required String travelId,
+    required RecommendedMeetingPoint point,
+  }) async {
+    if (travelId.trim().isEmpty) {
+      throw ArgumentError('저장할 여행 일정을 선택해 주세요.');
+    }
+    if (point.locationName.trim().isEmpty ||
+        !point.latitude.isFinite ||
+        !point.longitude.isFinite ||
+        point.latitude < -90 ||
+        point.latitude > 90 ||
+        point.longitude < -180 ||
+        point.longitude > 180) {
+      throw ArgumentError('집결지 이름 또는 좌표가 올바르지 않습니다.');
+    }
+
+    final plan = await _repository.getTravelPlanById(travelId);
+    if (plan == null) {
+      throw StateError('선택한 여행 일정을 찾을 수 없습니다.');
+    }
+
+    final existingItems = await _repository.getScheduleItems(travelId);
+    final scheduleDate = DateTime(
+      plan.startDate.year,
+      plan.startDate.month,
+      plan.startDate.day,
+    );
+
+    // 동일한 집결지를 같은 여행 일정에 중복 등록하지 않는다.
+    final alreadyExists = existingItems.any((item) =>
+        item.category == 'custom' &&
+        item.title == '중간 집결지: ${point.locationName}' &&
+        item.date.year == scheduleDate.year &&
+        item.date.month == scheduleDate.month &&
+        item.date.day == scheduleDate.day);
+    if (alreadyExists) {
+      throw StateError('이 집결지는 이미 해당 여행 일정에 추가되어 있습니다.');
+    }
+
+    // 09:00부터 30분 단위로 확인한다. 집결지 일정은 기본 1시간이다.
+    bool hasRoom(int startSlot) {
+      for (var slot = startSlot; slot < startSlot + 2; slot++) {
+        final overlaps = existingItems.where((item) {
+          final sameDate = item.date.year == scheduleDate.year &&
+              item.date.month == scheduleDate.month &&
+              item.date.day == scheduleDate.day;
+          return sameDate &&
+              slot >= item.startSlotIndex &&
+              slot < item.endSlotIndex;
+        }).length;
+        // 기존 타임테이블의 최대 겹침 개수는 3개이므로 새 항목은 2개 이하일 때 추가.
+        if (overlaps >= 3) return false;
+      }
+      return true;
+    }
+
+    int? selectedSlot;
+    for (var slot = 18; slot <= 46; slot++) {
+      if (hasRoom(slot)) {
+        selectedSlot = slot;
+        break;
+      }
+    }
+    if (selectedSlot == null) {
+      for (var slot = 0; slot <= 17; slot++) {
+        if (hasRoom(slot)) {
+          selectedSlot = slot;
+          break;
+        }
+      }
+    }
+    if (selectedSlot == null) {
+      throw StateError('첫째 날에 집결지를 추가할 수 있는 시간대가 없습니다.');
+    }
+
+    final participantSummary = point.participantTimes
+        .map((item) => '${item.userName}: ${item.travelTimeMinutes}분')
+        .join(', ');
+
+    final scheduleItem = ScheduleItemModel(
+      id: 'meeting_point_${DateTime.now().microsecondsSinceEpoch}',
+      travelId: travelId,
+      date: scheduleDate,
+      startSlotIndex: selectedSlot,
+      durationSlots: 2,
+      category: 'custom',
+      title: '중간 집결지: ${point.locationName}',
+      location: point.address.isNotEmpty ? point.address : point.locationName,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      memo: '중간 집결지 추천 결과\n'
+          '평균 이동시간: ${point.averageTravelTimeMinutes.toStringAsFixed(1)}분\n'
+          '최장 이동시간: ${point.maxTravelTimeMinutes}분\n'
+          '참여자별 이동시간: $participantSummary',
+    );
+
+    final updatedItems = List<ScheduleItemModel>.from(existingItems)
+      ..add(scheduleItem);
+
+    // SyncTravelPlanRepository가 SQLite 로컬 저장을 먼저 완료한다.
+    await _repository.saveScheduleItems(travelId, updatedItems);
+
+    // 현재 화면에서 같은 여행을 보고 있다면 메모리 상태도 동기화한다.
+    if (state.currentPlan?.travelId == travelId) {
+      state = state.copyWith(items: updatedItems);
+    }
   }
 
   /// 일정 삭제
