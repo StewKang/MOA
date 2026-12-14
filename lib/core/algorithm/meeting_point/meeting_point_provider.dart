@@ -2,6 +2,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../map/models/nearby_place.dart';
+import '../../map/models/place_candidate.dart';
 import 'meeting_point_calculator.dart';
 import 'meeting_point_model.dart';
 import 'data/meeting_point_repository.dart';
@@ -71,6 +73,21 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
     );
   }
 
+  /// 참여자 정보(이름/출발지/이동수단) 수정. 결과가 무효가되므로 추천은 초기화한다.
+  void updateDeparture(DeparturePoint departure) {
+    final index =
+        state.departures.indexWhere((item) => item.userId == departure.userId);
+    if (index < 0) return;
+    final next = [...state.departures]..[index] = departure;
+    state = state.copyWith(
+      departures: next,
+      recommendations: const [],
+      clearSelectedPoint: true,
+      clearError: true,
+      clearSavedResultId: true,
+    );
+  }
+
   void removeDeparture(String userId) {
     state = state.copyWith(
       departures:
@@ -123,6 +140,27 @@ class MeetingPointNotifier extends StateNotifier<MeetingPointState> {
         errorMessage: error.toString().replaceFirst('Exception: ', ''),
       );
     }
+  }
+
+  /// 주변 추천 장소 등 임의의 장소를 집결지로 지정: 참여자 경로를 새로 계산해 추천 목록 맨 앞에 추가하고 선택한다.
+  /// 계산 실패 시 예외를 던지며 기존 상태는 변경하지 않는다.
+  Future<void> designatePoint(PlaceCandidate place) async {
+    if (state.departures.length < 2) {
+      throw StateError('참여자를 최소 2명 등록해 주세요.');
+    }
+    final point = await _calculator.evaluateMeetingPoint(
+      List<DeparturePoint>.unmodifiable(state.departures),
+      place,
+      isCustom: true,
+    );
+    final others =
+        state.recommendations.where((item) => !item.isCustom).toList();
+    state = state.copyWith(
+      recommendations: [point, ...others],
+      selectedPoint: point,
+      clearError: true,
+      clearSavedResultId: true,
+    );
   }
 
   Future<String> saveCurrent({String? travelId}) async {
@@ -186,6 +224,15 @@ final meetingPointCalculatorProvider =
     searchService: searchService,
     routeService: routeService,
   );
+});
+
+/// 선택한 집결지 좌표 주변의 추천 장소(음식점/명소/카페) 5곡. 키는 (위도, 경도).
+final nearbyPlacesProvider = FutureProvider.autoDispose
+    .family<List<NearbyPlace>, (double, double)>((ref, coord) {
+  return ref.watch(kakaoSearchServiceProvider).searchNearbyRecommendations(
+        latitude: coord.$1,
+        longitude: coord.$2,
+      );
 });
 
 final meetingPointProvider =

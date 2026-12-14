@@ -56,7 +56,9 @@ class PastPlanImportSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '진행 중, 예정된 일정 및 완료된 일정을 복사하여 새로운 여행을 빠르게 시작하세요.',
+            '진행 중, 예정된 일정 및 완료된 일정을 내 일정으로 복사해서 불러옵니다. '
+            '(새 여행이 만들어지며 원본과 동기화되지 않아요. 친구의 여행에 함께 편집하려면 '
+            '홈의 \'초대 코드로 참여\'를 이용하세요.)',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),

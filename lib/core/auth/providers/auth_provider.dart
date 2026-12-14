@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../notifications/providers/notification_service_providers.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 
@@ -33,7 +34,12 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthService _authService;
 
-  AuthNotifier(this._authService) : super(const AuthState());
+  /// 로그아웃 직전 실행(예: 이 기기의 push 토큰 해제 — 이전 계정 알림이 계속 오지 않도록)
+  final Future<void> Function()? _beforeSignOut;
+
+  AuthNotifier(this._authService, {Future<void> Function()? beforeSignOut})
+      : _beforeSignOut = beforeSignOut,
+        super(const AuthState());
 
   /// Google / Firebase 소셜 로그인 실행
   Future<bool> signInWithGoogle() async {
@@ -87,6 +93,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// 로그아웃
   Future<void> signOut() async {
     state = state.copyWith(isLoading: true);
+    try {
+      await _beforeSignOut?.call();
+    } catch (_) {}
     await _authService.signOut();
     state = state.copyWith(
       isLoading: false,
@@ -112,5 +121,9 @@ final currentUserProfileProvider = FutureProvider<UserModel?>((ref) async {
 
 final authNotifierProvider =
     StateNotifierProvider<AuthNotifier, AuthState>((ref) {
-  return AuthNotifier(ref.watch(authServiceProvider));
+  final push = ref.watch(pushNotificationServiceProvider);
+  return AuthNotifier(
+    ref.watch(authServiceProvider),
+    beforeSignOut: push.unregisterDevice,
+  );
 });

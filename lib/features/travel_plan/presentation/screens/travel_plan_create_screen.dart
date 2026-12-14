@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/map/models/place_candidate.dart';
 import '../../data/models/travel_plan_model.dart';
 import '../providers/travel_plan_provider.dart';
+import '../widgets/join_by_invite_code_sheet.dart';
 import '../widgets/past_plan_import_sheet.dart';
 
 /// 새 여행계획 만들기 화면
@@ -209,6 +210,71 @@ class _TravelPlanCreateScreenState
                         ),
                       ),
                       child: const Text('불러오기'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // '초대 코드로 공동 여행 참여' 배너 (원본 여행에 EDITOR로 합류)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondaryContainer.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: colorScheme.secondary.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: colorScheme.secondary,
+                      radius: 20,
+                      child: Icon(
+                        Icons.group_add_rounded,
+                        color: colorScheme.onSecondary,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '초대받은 일정에 참가하기',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '초대 코드나 링크로 친구의 여행을 함께 편집해요.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.tonal(
+                      // 참여 성공 시 생성 화면을 스택에서 빼고(홈으로 go) 편집 화면으로 이동
+                      onPressed: () => startJoinByInviteCode(
+                        context,
+                        ref,
+                        resetToHome: true,
+                      ),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      child: const Text('참가'),
                     ),
                   ],
                 ),

@@ -174,6 +174,9 @@ class RecommendedMeetingPoint {
 
   final String? description;
 
+  /// 사용자가 주변 추천 장소 등에서 직접 지정한 집결지인지 (알고리즘 추천이 아님)
+  final bool isCustom;
+
   const RecommendedMeetingPoint({
     required this.locationName,
     required this.address,
@@ -184,6 +187,7 @@ class RecommendedMeetingPoint {
     this.cost = 0,
     this.participantTimes = const [],
     this.description,
+    this.isCustom = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -198,6 +202,7 @@ class RecommendedMeetingPoint {
         'participantTimes':
             participantTimes.map((e) => e.toJson()).toList(),
         'description': description,
+        'isCustom': isCustom,
       };
 
   factory RecommendedMeetingPoint.fromJson(
@@ -223,6 +228,7 @@ class RecommendedMeetingPoint {
                   .toList() ??
               const [],
       description: json['description'] as String?,
+      isCustom: json['isCustom'] as bool? ?? false,
     );
   }
 }

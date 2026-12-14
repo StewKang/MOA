@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/home/presentation/screens/home_screen.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/tools/presentation/currency_converter_screen.dart';
 import '../../features/tools/presentation/kakao_map_test_screen.dart';
+import '../../features/tools/presentation/meeting_point_route_map_screen.dart';
 import '../../features/tools/presentation/meeting_point_screen.dart';
 import '../../features/tools/presentation/offline_map_screen.dart';
 import '../../features/tools/presentation/tools_screen.dart';
@@ -14,6 +16,7 @@ import '../../features/travel_plan/presentation/screens/all_travel_plans_screen.
 import '../../features/travel_plan/presentation/screens/map_place_picker_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_create_screen.dart';
 import '../../features/travel_plan/presentation/screens/travel_plan_edit_screen.dart';
+import '../../features/travel_plan/presentation/screens/join_invite_landing_screen.dart';
 import '../../shared/presentation/main_scaffold.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -24,7 +27,30 @@ final routerProvider = Provider<GoRouter>((ref) {
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/home',
     debugLogDiagnostics: true,
+    // moa://join?code=XXXX 딥링크(host=join)를 /join?code=XXXX 로 정규화
+    redirect: (context, state) {
+      final uri = state.uri;
+      if (uri.host == 'join' && uri.path != '/join') {
+        final code = uri.queryParameters['code'];
+        return code == null ? '/home' : '/join?code=$code';
+      }
+      return null;
+    },
     routes: [
+      GoRoute(
+        path: '/join',
+        name: 'joinByInvite',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) =>
+            JoinInviteLandingScreen(code: state.uri.queryParameters['code']),
+      ),
+      // 앱바 우측 상단 알림 목록 (쉼 외부 전체 화면)
+      GoRoute(
+        path: '/notifications',
+        name: 'notifications',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const NotificationsScreen(),
+      ),
       // 하단 네비게이션 바가 유지되는 ShellRoute (StatefulShellRoute)
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -115,6 +141,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'meetingPoint',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const MeetingPointScreen(),
+      ),
+
+      // 쉘 외부(전체 화면)에서 열리는 집결 경로 지도(확대/축소) 화면
+      GoRoute(
+        path: '/tools/meeting-point/map',
+        name: 'meetingPointRouteMap',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const MeetingPointRouteMapScreen(),
       ),
 
       // 쉘 외부(전체 화면)에서 열리는 오프라인 지도 및 메모 화면

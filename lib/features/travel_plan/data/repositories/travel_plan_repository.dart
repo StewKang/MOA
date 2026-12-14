@@ -1,5 +1,6 @@
 import '../models/schedule_item_model.dart';
 import '../models/travel_plan_model.dart';
+import '../models/travel_sync_events.dart';
 
 /// 여행 계획 및 일정 아이템 저장을 위한 추상 Repository 인터페이스
 abstract class TravelPlanRepository {
@@ -23,6 +24,18 @@ abstract class TravelPlanRepository {
 
   /// 여행 계획 및 일정 삭제
   Future<void> deleteTravelPlan(String travelId);
+
+  /// 일정 단건 추가/수정 (실시간 공동 편집에서 다른 멤버의 항목을 지우지 않도록 항목 단위로 쓴다)
+  Future<void> upsertScheduleItem(String travelId, ScheduleItemModel item);
+
+  /// 일정 단건 삭제
+  Future<void> deleteScheduleItem(String travelId, String itemId);
+
+  /// 여행 메타 실시간 구독 (원격 미지원 구현은 빈 스트림)
+  Stream<PlanSyncUpdate> watchTravelPlan(String travelId);
+
+  /// 일정 컨렉션 실시간 구독 (원격 미지원 구현은 빈 스트림)
+  Stream<ScheduleSyncUpdate> watchScheduleItems(String travelId);
 }
 
 /// 인메모리 폴백 구현체 (Flutter Web 등 SQLite 미지원 환경용)
@@ -165,4 +178,29 @@ class LocalTravelPlanRepository implements TravelPlanRepository {
     _plansMap.remove(travelId);
     _itemsMap.remove(travelId);
   }
+
+  @override
+  Future<void> upsertScheduleItem(String travelId, ScheduleItemModel item) async {
+    final list = List<ScheduleItemModel>.of(_itemsMap[travelId] ?? const []);
+    final idx = list.indexWhere((i) => i.id == item.id);
+    if (idx >= 0) {
+      list[idx] = item;
+    } else {
+      list.add(item);
+    }
+    _itemsMap[travelId] = list;
+  }
+
+  @override
+  Future<void> deleteScheduleItem(String travelId, String itemId) async {
+    _itemsMap[travelId] =
+        (_itemsMap[travelId] ?? []).where((i) => i.id != itemId).toList();
+  }
+
+  @override
+  Stream<PlanSyncUpdate> watchTravelPlan(String travelId) => const Stream.empty();
+
+  @override
+  Stream<ScheduleSyncUpdate> watchScheduleItems(String travelId) =>
+      const Stream.empty();
 }

@@ -1,0 +1,17 @@
+{
+  "name": "moa-functions",
+  "description": "MOA Cloud Functions - 공유 일정 저장 시 FCM push 발송",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.0"
+  }
+}

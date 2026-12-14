@@ -13,6 +13,13 @@ abstract class MeetingPointCalculator {
   Future<List<RecommendedMeetingPoint>> calculateOptimalMeetingPoints(
     List<DeparturePoint> departures,
   );
+
+  /// 특정 장소를 집결지로 가정한 평가 결과(사용자 직접 지정용)
+  Future<RecommendedMeetingPoint> evaluateMeetingPoint(
+    List<DeparturePoint> departures,
+    PlaceCandidate candidate, {
+    bool isCustom = false,
+  });
 }
 
 /// 실제 이동시간 기반 집결지 추천 알고리즘
@@ -83,74 +90,9 @@ class DefaultMeetingPointCalculator implements MeetingPointCalculator {
 
     for (final candidate in candidates) {
       try {
-        // 한 후보지에 대한 참여자별 경로 요청은 병렬 처리한다.
         // 후보지는 순차 평가해 API 요청이 한꺼번에 과도하게 발생하지 않게 한다.
-        final participantResults = await Future.wait(
-          departures.map((departure) async {
-            final origin = PlaceCandidate(
-              id: departure.userId,
-              placeName: departure.locationName.isEmpty
-                  ? departure.userName
-                  : departure.locationName,
-              latitude: departure.latitude,
-              longitude: departure.longitude,
-            );
-
-            final route = await _routeService.calculateRouteForMode(
-              origin: origin,
-              destination: candidate,
-              transportMode: departure.transportMode,
-            );
-
-            return _convertParticipantResult(departure, route);
-          }),
-        );
-
-        if (participantResults.length != departures.length) {
-          continue;
-        }
-
-        // 3. 평균 이동시간
-        final totalTime = participantResults.fold<int>(
-          0,
-          (sum, result) => sum + result.travelTimeMinutes,
-        );
-
-        final averageTime = totalTime / participantResults.length;
-
-        // 4. 최장 이동시간
-        final maximumTime = participantResults
-            .map((result) => result.travelTimeMinutes)
-            .reduce((a, b) => a > b ? a : b);
-
-        // 5. 가중치 정규화
-        final weightSum = averageWeight + maximumWeight;
-        final normalizedAverageWeight = averageWeight / weightSum;
-        final normalizedMaximumWeight = maximumWeight / weightSum;
-
-        // 6. 최적화 목적함수
-        final cost =
-            normalizedAverageWeight * averageTime +
-            normalizedMaximumWeight * maximumTime;
-
-        final fallbackCount =
-            participantResults.where((e) => e.isFallback).length;
-
-        evaluatedCandidates.add(
-          RecommendedMeetingPoint(
-            locationName: candidate.placeName,
-            address: candidate.displayAddress,
-            latitude: candidate.latitude,
-            longitude: candidate.longitude,
-            averageTravelTimeMinutes: averageTime,
-            maxTravelTimeMinutes: maximumTime,
-            cost: cost,
-            participantTimes: participantResults,
-            description: fallbackCount == 0
-                ? '모든 참여자의 실제 경로 데이터를 이용해 계산했습니다.'
-                : '$fallbackCount명의 이동시간이 거리 기반 추정값으로 계산되었습니다.',
-          ),
-        );
+        evaluatedCandidates
+            .add(await evaluateMeetingPoint(departures, candidate));
       } catch (e) {
         debugPrint(
           '집결지 후보 계산 실패: ${candidate.placeName} / $e',
@@ -182,6 +124,71 @@ class DefaultMeetingPointCalculator implements MeetingPointCalculator {
     return evaluatedCandidates
         .take(recommendationCount)
         .toList();
+  }
+
+  /// 지정한 한 장소를 집결지로 가정하고 참여자별 경로·비용을 계산한다.
+  /// 후보 순위 계산과 사용자 직접 지정 모두 같은 평가식을 쓴다.
+  @override
+  Future<RecommendedMeetingPoint> evaluateMeetingPoint(
+    List<DeparturePoint> departures,
+    PlaceCandidate candidate, {
+    bool isCustom = false,
+  }) async {
+    _validateDepartures(departures);
+
+    // 한 후보지에 대한 참여자별 경로 요청은 병렬 처리한다.
+    final participantResults = await Future.wait(
+      departures.map((departure) async {
+        final origin = PlaceCandidate(
+          id: departure.userId,
+          placeName: departure.locationName.isEmpty
+              ? departure.userName
+              : departure.locationName,
+          latitude: departure.latitude,
+          longitude: departure.longitude,
+        );
+
+        final route = await _routeService.calculateRouteForMode(
+          origin: origin,
+          destination: candidate,
+          transportMode: departure.transportMode,
+        );
+
+        return _convertParticipantResult(departure, route);
+      }),
+    );
+
+    // 평균/최장 이동시간
+    final totalTime = participantResults.fold<int>(
+      0,
+      (sum, result) => sum + result.travelTimeMinutes,
+    );
+    final averageTime = totalTime / participantResults.length;
+    final maximumTime = participantResults
+        .map((result) => result.travelTimeMinutes)
+        .reduce((a, b) => a > b ? a : b);
+
+    // 가중치 정규화 + 목적함수
+    final weightSum = averageWeight + maximumWeight;
+    final cost = (averageWeight / weightSum) * averageTime +
+        (maximumWeight / weightSum) * maximumTime;
+
+    final fallbackCount = participantResults.where((e) => e.isFallback).length;
+
+    return RecommendedMeetingPoint(
+      locationName: candidate.placeName,
+      address: candidate.displayAddress,
+      latitude: candidate.latitude,
+      longitude: candidate.longitude,
+      averageTravelTimeMinutes: averageTime,
+      maxTravelTimeMinutes: maximumTime,
+      cost: cost,
+      participantTimes: participantResults,
+      isCustom: isCustom,
+      description: fallbackCount == 0
+          ? '모든 참여자의 실제 경로 데이터를 이용해 계산했습니다.'
+          : '$fallbackCount명의 이동시간이 거리 기반 추정값으로 계산되었습니다.',
+    );
   }
 
   /// 참여자별 경로 결과를 알고리즘 출력 모델로 변환

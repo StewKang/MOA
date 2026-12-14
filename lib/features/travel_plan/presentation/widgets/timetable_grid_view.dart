@@ -29,12 +29,37 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
   static const double dateHeaderHeight = 48.0; // 상단 날짜 헤더 높이
 
   final ScrollController _verticalScrollController = ScrollController();
+  // 날짜 헤더와 본문 격자는 서로 다른 ScrollView 이므로 컨트롤러를 분리하고
+  // 본문(_horizontalScrollController) 스크롤 위치를 헤더에 동기화한다.
   final ScrollController _horizontalScrollController = ScrollController();
+  final ScrollController _headerScrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _horizontalScrollController.addListener(_syncHeaderScroll);
+  }
+
+  void _syncHeaderScroll() {
+    if (!_headerScrollController.hasClients ||
+        !_horizontalScrollController.hasClients) {
+      return;
+    }
+    final target = _horizontalScrollController.offset.clamp(
+      0.0,
+      _headerScrollController.position.maxScrollExtent,
+    );
+    if (_headerScrollController.offset != target) {
+      _headerScrollController.jumpTo(target);
+    }
+  }
 
   @override
   void dispose() {
+    _horizontalScrollController.removeListener(_syncHeaderScroll);
     _verticalScrollController.dispose();
     _horizontalScrollController.dispose();
+    _headerScrollController.dispose();
     super.dispose();
   }
 
@@ -96,6 +121,9 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
 
   /// 카드 클릭 시 편집 다이얼로그
   void _openEditDialog(ScheduleItemModel item) {
+    final notifier = ref.read(travelPlanProvider.notifier);
+    // 다이얼로그가 열려 있는 동안 원격 변경이 입력 중인 일정을 덮어쓰지 않도록 보호
+    notifier.lockItem(item.id);
     showDialog(
       context: context,
       builder: (context) {
@@ -114,7 +142,7 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
           },
         );
       },
-    );
+    ).whenComplete(() => notifier.unlockItem(item.id));
   }
 
   String _getDefaultTitleForCategory(String category) {
@@ -191,9 +219,10 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
                   // 가로 스크롤 날짜 헤더 목록
                   Expanded(
                     child: SingleChildScrollView(
-                      controller: _horizontalScrollController,
+                      controller: _headerScrollController,
                       scrollDirection: Axis.horizontal,
-                      physics: const ClampingScrollPhysics(),
+                      // 헤더는 본문 스크롤에 따라가는 종속 뷰 (직접 드래그 불가)
+                      physics: const NeverScrollableScrollPhysics(),
                       child: Row(
                         children: List.generate(durationDays, (dayIdx) {
                           final date = widget.plan.getDateForDayIndex(dayIdx + 1);
@@ -352,6 +381,9 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
                                     // 날짜별 일정 카드들 배치
                                     ...widget.items
                                         .where((item) =>
+                                            item.startSlotIndex >= 0 &&
+                                            item.startSlotIndex < totalSlots &&
+                                            item.durationSlots > 0 &&
                                             item.date.year == date.year &&
                                             item.date.month == date.month &&
                                             item.date.day == date.day)
@@ -368,7 +400,18 @@ class _TimetableGridViewState extends ConsumerState<TimetableGridView> {
                                         layoutInfo: layoutInfo,
                                         slotHeight: slotHeight,
                                         columnWidth: columnWidth,
+                                        hasConflict: ref.watch(
+                                            travelPlanProvider.select((s) =>
+                                                s.conflictItemIds
+                                                    .contains(item.id))),
                                         onTap: () => _openEditDialog(item),
+                                        // 드래그 중에는 원격 변경을 보류하고, 종료 시 충돌 처리
+                                        onDragStarted: () => ref
+                                            .read(travelPlanProvider.notifier)
+                                            .lockItem(item.id),
+                                        onDragFinished: () => ref
+                                            .read(travelPlanProvider.notifier)
+                                            .unlockItem(item.id),
                                       );
                                     }),
                                   ],

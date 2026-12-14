@@ -12,6 +12,11 @@ class ScheduleItemCard extends StatelessWidget {
   final double columnWidth;
   final VoidCallback onTap;
 
+  /// 동행자의 변경이 보류된(충돌) 카드 강조 표시
+  final bool hasConflict;
+  final VoidCallback? onDragStarted;
+  final VoidCallback? onDragFinished;
+
   const ScheduleItemCard({
     super.key,
     required this.item,
@@ -19,6 +24,9 @@ class ScheduleItemCard extends StatelessWidget {
     required this.slotHeight,
     required this.columnWidth,
     required this.onTap,
+    this.hasConflict = false,
+    this.onDragStarted,
+    this.onDragFinished,
   });
 
   @override
@@ -31,10 +39,12 @@ class ScheduleItemCard extends StatelessWidget {
 
     // 나란히 보기(Side-by-side) 분할 너비 및 위치 계산
     final totalCols = layoutInfo.totalColumns > 0 ? layoutInfo.totalColumns : 1;
-    final itemWidth = (columnWidth / totalCols) - 4; // 간격 4px 차감
+    // 동시 편집으로 겹침이 많아도 폭/높이가 음수가 되지 않도록 하한을 둔다.
+    final itemWidth = ((columnWidth / totalCols) - 4).clamp(24.0, double.infinity);
     final leftPos = (layoutInfo.columnIndex * (columnWidth / totalCols)) + 2;
     final topPos = item.startSlotIndex * slotHeight;
-    final cardHeight = (item.durationSlots * slotHeight) - 2;
+    final cardHeight =
+        ((item.durationSlots * slotHeight) - 2).clamp(slotHeight / 2, double.infinity);
 
     return Positioned(
       left: leftPos,
@@ -48,8 +58,8 @@ class ScheduleItemCard extends StatelessWidget {
             color: categoryColors.backgroundColor,
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
-              color: categoryColors.borderColor,
-              width: 1.5,
+              color: hasConflict ? colorScheme.error : categoryColors.borderColor,
+              width: hasConflict ? 2.5 : 1.5,
             ),
             boxShadow: [
               BoxShadow(
@@ -150,6 +160,8 @@ class ScheduleItemCard extends StatelessWidget {
                 width: 24,
                 child: Draggable<ScheduleItemModel>(
                   data: item,
+                  onDragStarted: onDragStarted,
+                  onDragEnd: (_) => onDragFinished?.call(),
                   feedback: Material(
                     elevation: 6,
                     borderRadius: BorderRadius.circular(10),

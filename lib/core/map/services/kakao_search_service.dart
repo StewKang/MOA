@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 
+import '../models/nearby_place.dart';
 import '../models/place_candidate.dart';
 
 /// 카카오 로컬 REST API 장소 검색 서비스.
@@ -182,6 +183,104 @@ class KakaoSearchService {
         );
       });
     return results.take(maxResults).toList();
+  }
+
+  static const String _categoryUrl =
+      'https://dapi.kakao.com/v2/local/search/category.json';
+
+  /// 지점 주변의 추천 장소(음식점 FD6 / 명소 AT4 / 카페 CE7)를 카테고리별로 고루 섞어 최대 [maxResults]개 반환한다.
+  /// 카테고리 일부가 실패하거나 비어 있어도 나머지로 채운다.
+  Future<List<NearbyPlace>> searchNearbyRecommendations({
+    required double latitude,
+    required double longitude,
+    int radiusMeters = 1000,
+    int maxResults = 5,
+  }) async {
+    _validateApiKey();
+    if (!_isValidCoordinate(latitude, longitude)) {
+      throw ArgumentError('주변 검색 좌표가 올바르지 않습니다.');
+    }
+
+    const categories = <(String, String)>[
+      ('FD6', '음식점'),
+      ('AT4', '명소'),
+      ('CE7', '카페'),
+    ];
+    final errors = <String>[];
+
+    final perCategory = await Future.wait(categories.map((category) async {
+      try {
+        final response = await _requestCategoryResponse(
+          code: category.$1,
+          latitude: latitude,
+          longitude: longitude,
+          radius: radiusMeters,
+        );
+        final docs = response['documents'] as List<dynamic>? ?? const [];
+        return _parsePlaces(docs).map((place) {
+          return NearbyPlace(
+            place: place,
+            categoryLabel: category.$2,
+            distanceMeters: _distanceMeters(
+              latitude,
+              longitude,
+              place.latitude,
+              place.longitude,
+            ).round(),
+          );
+        }).toList();
+      } catch (error) {
+        errors.add('${category.$2}: $error');
+        return <NearbyPlace>[];
+      }
+    }));
+
+    if (perCategory.every((list) => list.isEmpty) && errors.isNotEmpty) {
+      throw Exception('주변 장소 검색 실패: ${errors.join('; ')}');
+    }
+
+    // 카테고리 라운드로빈(음식점 -> 명소 -> 카페 -> ...)으로 중복 없이 채운다.
+    final picked = <NearbyPlace>[];
+    final seen = <String>{};
+    var round = 0;
+    while (picked.length < maxResults &&
+        perCategory.any((list) => round < list.length)) {
+      for (final list in perCategory) {
+        if (picked.length >= maxResults) break;
+        if (round >= list.length) continue;
+        final item = list[round];
+        final key = item.place.id.isNotEmpty
+            ? item.place.id
+            : '${item.place.latitude}_${item.place.longitude}';
+        if (seen.add(key)) picked.add(item);
+      }
+      round++;
+    }
+    return picked;
+  }
+
+  Future<Map<String, dynamic>> _requestCategoryResponse({
+    required String code,
+    required double latitude,
+    required double longitude,
+    required int radius,
+  }) async {
+    final uri = Uri.parse(_categoryUrl).replace(queryParameters: {
+      'category_group_code': code,
+      'x': longitude.toString(),
+      'y': latitude.toString(),
+      'radius': radius.clamp(100, 20000).toString(),
+      'size': '15',
+      'sort': 'accuracy',
+    });
+    final response = await _client.get(
+      uri,
+      headers: {'Authorization': 'KakaoAK $restApiKey'},
+    ).timeout(_timeout);
+    if (response.statusCode != 200) {
+      throw Exception('카카오 카테고리 검색 실패 (HTTP ${response.statusCode})');
+    }
+    return _decodeResponse(response.body);
   }
 
   Future<List<dynamic>> _requestKeyword({

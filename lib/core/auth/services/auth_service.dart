@@ -25,6 +25,29 @@ class AuthService {
   /// 현재 로그인된 Firebase 사용자
   User? get currentUser => _auth.currentUser;
 
+  /// 소셜(Google 등) 계정으로 로그인했는지 여부 (익명/게스트 제외)
+  bool get isAccountSignedIn {
+    final user = _auth.currentUser;
+    return user != null && !user.isAnonymous;
+  }
+
+  /// 현재 소셜 계정 사용자 프로필. 미로그인 또는 익명 계정이면 null.
+  Future<UserModel?> getCurrentAccountUser() async {
+    final user = _auth.currentUser;
+    if (user == null || user.isAnonymous) return null;
+    final profile = await getUserProfile(user.uid);
+    if (profile != null) return profile;
+    await _syncUserProfile(user);
+    return await getUserProfile(user.uid) ??
+        UserModel(
+          userId: user.uid,
+          email: user.email ?? '',
+          nickname: user.displayName ?? '여행가',
+          profileImageUrl: user.photoURL,
+          createdAt: DateTime.now(),
+        );
+  }
+
   /// Google 소셜 로그인 / Firebase 인증 수행 및 사용자 정보 DB 자동 동기화
   Future<UserCredential?> signInWithGoogle() async {
     try {

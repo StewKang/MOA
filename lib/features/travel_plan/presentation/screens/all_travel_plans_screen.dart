@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/travel_plan_provider.dart';
+import '../widgets/join_by_invite_code_sheet.dart';
 import '../widgets/travel_plan_card.dart';
 
 /// 전체 여행 일정 조회 페이지 (검색 및 카테고리 필터 지원)
@@ -97,6 +98,13 @@ class _AllTravelPlansScreenState extends ConsumerState<AllTravelPlansScreen> {
           icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () => context.pop(),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.group_add_rounded),
+            tooltip: '초대 코드로 참여',
+            onPressed: () => startJoinByInviteCode(context, ref),
+          ),
+        ],
       ),
       body: Column(
         children: [
