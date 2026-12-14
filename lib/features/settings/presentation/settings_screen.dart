@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// 설정 화면 (Settings Feature)
-class SettingsScreen extends StatelessWidget {
+import '../../../core/theme/theme_provider.dart';
+
+/// 설정 화면 (Settings Feature - 다크 모드 토글 및 앱 설정 제공)
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final currentThemeMode = ref.watch(themeModeProvider);
+    final isDarkMode = currentThemeMode == ThemeMode.dark;
 
     return Scaffold(
       body: ListView(
@@ -15,7 +21,7 @@ class SettingsScreen extends StatelessWidget {
           Text(
             '앱 설정',
             style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.primary,
+              color: colorScheme.primary,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -34,9 +40,12 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   secondary: const Icon(Icons.dark_mode_outlined),
                   title: const Text('다크 모드'),
-                  subtitle: const Text('시스템 설정에 맞추거나 다크 테마 적용'),
-                  value: false,
-                  onChanged: (val) {},
+                  subtitle: const Text('어두운 화면 테마를 적용합니다.'),
+                  value: isDarkMode,
+                  onChanged: (val) {
+                    final newMode = val ? ThemeMode.dark : ThemeMode.light;
+                    ref.read(themeModeProvider.notifier).setThemeMode(newMode);
+                  },
                 ),
               ],
             ),
@@ -45,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
           Text(
             '정보 및 지원',
             style: theme.textTheme.titleMedium?.copyWith(
-              color: theme.colorScheme.primary,
+              color: colorScheme.primary,
               fontWeight: FontWeight.bold,
             ),
           ),
@@ -53,10 +62,10 @@ class SettingsScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(Icons.info_outline_rounded),
-                  title: const Text('앱 버전 정보'),
-                  trailing: const Text('v1.0.0'),
+                const ListTile(
+                  leading: Icon(Icons.info_outline_rounded),
+                  title: Text('앱 버전 정보'),
+                  trailing: Text('v1.0.0'),
                 ),
                 const Divider(height: 1),
                 ListTile(

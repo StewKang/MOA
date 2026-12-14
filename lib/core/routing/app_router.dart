@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/home/presentation/screens/home_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
+import '../../features/tools/presentation/currency_converter_screen.dart';
 import '../../features/tools/presentation/kakao_map_test_screen.dart';
 import '../../features/tools/presentation/meeting_point_screen.dart';
 import '../../features/tools/presentation/offline_map_screen.dart';
@@ -122,6 +123,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'offlineMap',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const OfflineMapScreen(),
+      ),
+
+      // 쉘 외부(전체 화면)에서 열리는 실시간 환율 변환기 화면
+      GoRoute(
+        path: '/tools/currency-converter',
+        name: 'currencyConverter',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const CurrencyConverterScreen(),
       ),
 
       // 쉘 외부(전체 화면)에서 열리는 지도 장소 선택 전용 화면
