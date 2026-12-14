@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../../../core/map/models/place_candidate.dart';
 import '../../../../core/map/providers/kakao_map_provider.dart';
-import '../../../../core/map/widgets/kakao_map_view_widget.dart';
 
 /// 지도 장소 선택 전용 화면 (목적지 / 출발지 선택용)
 class MapPlacePickerScreen extends ConsumerStatefulWidget {
@@ -22,7 +23,12 @@ class MapPlacePickerScreen extends ConsumerStatefulWidget {
 
 class _MapPlacePickerScreenState extends ConsumerState<MapPlacePickerScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final MapController _mapController = MapController();
   PlaceCandidate? _selectedPlace;
+
+  /// flutter_map 이 첫 프레임을 그리기 전에는 camera 를 쓸 수 없으므로 준비 여부를 추적한다.
+  bool _mapReady = false;
+  static const LatLng _defaultCenter = LatLng(37.5665, 126.9780); // 서울시청
 
   @override
   void initState() {
@@ -38,7 +44,113 @@ class _MapPlacePickerScreenState extends ConsumerState<MapPlacePickerScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _mapController.dispose();
     super.dispose();
+  }
+
+  /// 선택한 장소로 카메라를 이동한다 (현재 줌이 너무 멀면 가까이 확대).
+  void _focusPlace(PlaceCandidate place) {
+    setState(() => _selectedPlace = place);
+    if (!_mapReady) return;
+    final zoom = _mapController.camera.zoom;
+    _mapController.move(
+      LatLng(place.latitude, place.longitude),
+      zoom < 15 ? 16 : zoom,
+    );
+  }
+
+  /// 검색 결과 전체가 보이도록 카메라를 맞춘다.
+  void _fitResults(List<PlaceCandidate> results) {
+    if (!_mapReady || results.isEmpty) return;
+    if (results.length == 1) {
+      _mapController.move(
+          LatLng(results.first.latitude, results.first.longitude), 16);
+      return;
+    }
+    _mapController.fitCamera(
+      CameraFit.coordinates(
+        coordinates: [
+          for (final r in results) LatLng(r.latitude, r.longitude),
+        ],
+        padding: const EdgeInsets.all(48),
+        maxZoom: 16,
+      ),
+    );
+  }
+
+  Widget _buildMap(ColorScheme colorScheme, List<PlaceCandidate> results) {
+    final selected = _selectedPlace;
+    return Container(
+      height: 280,
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: colorScheme.primary.withValues(alpha: 0.3),
+          width: 1.5,
+        ),
+      ),
+      child: FlutterMap(
+        mapController: _mapController,
+        options: MapOptions(
+          initialCenter: selected != null
+              ? LatLng(selected.latitude, selected.longitude)
+              : _defaultCenter,
+          initialZoom: selected != null ? 16 : 12,
+          minZoom: 3,
+          maxZoom: 18,
+          interactionOptions: const InteractionOptions(
+            // 회전은 막고 이동/핀치 확대/더블탭 확대만 허용
+            flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+          ),
+          onMapReady: () {
+            _mapReady = true;
+            // 화면 진입 시 이미 검색 결과가 있으면 그 범위로 맞춘다.
+            if (selected == null) _fitResults(results);
+          },
+        ),
+        children: [
+          TileLayer(
+            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+            userAgentPackageName: 'com.moa.moa',
+          ),
+          MarkerLayer(
+            markers: [
+              for (final place in results)
+                if (place.id != selected?.id) _marker(place, false, colorScheme),
+              if (selected != null) _marker(selected, true, colorScheme),
+            ],
+          ),
+          const RichAttributionWidget(
+            alignment: AttributionAlignment.bottomLeft,
+            attributions: [
+              TextSourceAttribution('© OpenStreetMap contributors'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Marker _marker(PlaceCandidate place, bool selected, ColorScheme colorScheme) {
+    final size = selected ? 48.0 : 36.0;
+    return Marker(
+      point: LatLng(place.latitude, place.longitude),
+      width: size,
+      height: size,
+      // 핀 끝이 좌표에 오도록 위쪽 정렬
+      alignment: Alignment.topCenter,
+      child: GestureDetector(
+        onTap: () => _focusPlace(place),
+        child: Icon(
+          Icons.location_on_rounded,
+          size: size,
+          color: selected ? colorScheme.primary : colorScheme.error,
+          shadows: const [Shadow(color: Colors.black38, blurRadius: 4)],
+        ),
+      ),
+    );
   }
 
   void _onSearch() {
@@ -55,8 +167,15 @@ class _MapPlacePickerScreenState extends ConsumerState<MapPlacePickerScreen> {
     final colorScheme = theme.colorScheme;
     final mapState = ref.watch(kakaoMapProvider);
 
-    final displayLat = _selectedPlace?.latitude ?? mapState.cameraCenterLat;
-    final displayLng = _selectedPlace?.longitude ?? mapState.cameraCenterLng;
+    // 새 검색 결과가 오면 이전 선택을 풀고 결과 범위로 지도를 이동한다.
+    ref.listen<List<PlaceCandidate>>(
+      kakaoMapProvider.select((s) => s.searchResults),
+      (previous, next) {
+        if (identical(previous, next) || next.isEmpty) return;
+        setState(() => _selectedPlace = null);
+        _fitResults(next);
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -111,17 +230,7 @@ class _MapPlacePickerScreenState extends ConsumerState<MapPlacePickerScreen> {
           // 지도 뷰포트
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: KakaoMapViewWidget(
-              origin: _selectedPlace,
-              centerLat: displayLat,
-              centerLng: displayLng,
-              zoomScale: _selectedPlace != null ? 1.0 : mapState.cameraZoomScale,
-              onMarkerTap: (place) {
-                setState(() {
-                  _selectedPlace = place;
-                });
-              },
-            ),
+            child: _buildMap(colorScheme, mapState.searchResults),
           ),
           const SizedBox(height: 12),
 
@@ -174,11 +283,7 @@ class _MapPlacePickerScreenState extends ConsumerState<MapPlacePickerScreen> {
                               onPressed: () => _confirmSelection(place),
                               child: const Text('선택'),
                             ),
-                            onTap: () {
-                              setState(() {
-                                _selectedPlace = place;
-                              });
-                            },
+                            onTap: () => _focusPlace(place),
                           );
                         },
                       ),
