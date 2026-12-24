@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../core/notifications/providers/notification_providers.dart';
 
 /// 메인 스캐폴드 및 하단 바텀 네비게이션 레이아웃
 /// go_router의 StatefulShellRoute와 연동하여 탭 전환 시 화면 상태를 유지합니다.
-class MainScaffold extends StatelessWidget {
+class MainScaffold extends ConsumerWidget {
   final StatefulNavigationShell navigationShell;
 
   const MainScaffold({
@@ -20,10 +23,11 @@ class MainScaffold extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final currentIndex = navigationShell.currentIndex;
+    final unread = ref.watch(unreadNotificationCountProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -47,13 +51,15 @@ class MainScaffold extends StatelessWidget {
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.notifications_none_rounded),
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text(unread > 9 ? '9+' : '$unread'),
+              child: Icon(unread > 0
+                  ? Icons.notifications_rounded
+                  : Icons.notifications_none_rounded),
+            ),
             tooltip: '알림',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('새로운 알림이 없습니다.')),
-              );
-            },
+            onPressed: () => context.push('/notifications'),
           ),
           const SizedBox(width: 8),
         ],

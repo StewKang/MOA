@@ -1,0 +1,115 @@
+rules_version = '2';
+
+// MOA Firestore 보안 규칙 (공유 일정 / 실시간 편집 / 알림 이벤트 / push 기기 토큰)
+//
+// ⚠️ firebase.json 의 "firestore" 항목에는 일부러 연결하지 않았습니다.
+//    콘솔에 이미 적용된 규칙이 있다면 `firebase deploy`가 덮어쓰지 않도록 하기 위해서입니다.
+//    이 파일을 검토한 뒤 적용하려면 firebase.json 의 "firestore" 에 "rules": "firestore.rules" 를 추가하거나
+//    콘솔 > Firestore > 규칙에 붙여넣으세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function planPath(planId) {
+      return /databases/$(database)/documents/travel_plans/$(planId);
+    }
+
+    function isMember(planId) {
+      return signedIn() && request.auth.uid in get(planPath(planId)).data.memberIds;
+    }
+
+    function isOwner(planId) {
+      return signedIn() && get(planPath(planId)).data.ownerId == request.auth.uid;
+    }
+
+    // ───────── 사용자 프로필 / push 기기 토큰 ─────────
+    match /users/{uid} {
+      // 같은 여행 구성원의 닉네임/프로필 표시에 필요
+      allow read: if signedIn();
+      allow write: if signedIn() && request.auth.uid == uid;
+
+      // 기기 토큰: 본인만 읽고/쓰기 (Cloud Function 은 Admin SDK 로 규칙을 우회)
+      match /devices/{token} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    // ───────── 초대 코드 인덱스 ─────────
+    match /invite_codes/{code} {
+      allow get: if signedIn();   // 코드 → 여행 id 조회 (목록 조회는 불가)
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // ───────── 여행 계획 ─────────
+    match /travel_plans/{planId} {
+      allow get: if signedIn() && (
+        resource == null
+        || request.auth.uid in resource.data.memberIds
+        || resource.data.get('ownerId', null) == request.auth.uid
+      );
+      allow list: if signedIn() && (
+        request.auth.uid in resource.data.memberIds
+        || resource.data.get('ownerId', null) == request.auth.uid
+      );
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds;
+
+      allow update: if signedIn() && (
+        // 구성원/소유자의 일반 수정 (소유자 필드는 소유자만 변경)
+        (
+          (request.auth.uid in resource.data.memberIds
+            || resource.data.get('ownerId', null) == request.auth.uid)
+          && (request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null)
+              || resource.data.get('ownerId', null) == request.auth.uid
+              || resource.data.get('ownerId', null) == null)
+        )
+        // 초대 코드 참여: memberIds 에 나만 추가
+        || (
+          resource.data.get('inviteCode', null) != null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
+          && request.resource.data.memberIds.toSet()
+               .difference(resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+        )
+      );
+
+      allow delete: if signedIn() && resource.data.get('ownerId', null) == request.auth.uid;
+
+      match /schedules/{itemId} {
+        allow read, write: if isMember(planId);
+      }
+
+      match /members/{memberId} {
+        allow read: if isMember(planId);
+        // 소유자 본인 문서 또는 방금 memberIds 에 추가된 내 EDITOR 문서 (같은 batch 이므로 getAfter 사용)
+        allow create: if signedIn() && request.auth.uid == memberId && (
+          isOwner(planId)
+          || (
+            request.resource.data.role == 'EDITOR'
+            && request.auth.uid in getAfter(planPath(planId)).data.memberIds
+          )
+        );
+        allow update: if isOwner(planId);
+        allow delete: if signedIn() && (request.auth.uid == memberId || isOwner(planId));
+      }
+
+      // 일정 저장 알림 이벤트 (앱이 생성, Cloud Function 이 push 발송)
+      match /events/{eventId} {
+        allow create: if isMember(planId)
+          && request.resource.data.actorId == request.auth.uid
+          && request.resource.data.type == 'schedule_saved';
+        allow delete: if isOwner(planId);
+      }
+    }
+
+    // 인앱 알림 목록: collectionGroup('events') 쿼리. 이벤트에 기록된 구성원(memberIds)만 읽을 수 있다.
+    match /{path=**}/events/{eventId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+    }
+  }
+}
